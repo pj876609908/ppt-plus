@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>PPTShortcutMaster.CommandScanner</AssemblyName>
+    <RootNamespace>PPTShortcutMaster.Tools.CommandScanner</RootNamespace>
+    <Description>命令扫描工具：在实际 Office 版本上探测 idMso 有效性与可用性，产出 verification.json。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PPTShortcutMaster.Core\PPTShortcutMaster.Core.csproj" />
+  </ItemGroup>
+
+</Project>

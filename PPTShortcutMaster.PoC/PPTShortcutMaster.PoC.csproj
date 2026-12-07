@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    第一阶段 PoC（规划 §9）。
+    原为 VS 传统格式工程，本机没有 Visual Studio / MSBuild，
+    因此改为 SDK 风格以便用 dotnet build 构建；TargetFramework 等由根目录
+    Directory.Build.props 统一提供（net48）。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>PPTShortcutMaster.PoC</AssemblyName>
+    <RootNamespace>PPTShortcutMaster.PoC</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Description>独立进程 PoC：验证键盘钩子、前台过滤、按键拦截与 PowerPoint 命令执行链路。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+</Project>

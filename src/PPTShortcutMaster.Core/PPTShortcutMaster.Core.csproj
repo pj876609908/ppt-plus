@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>PPTShortcutMaster.Core</AssemblyName>
+    <RootNamespace>PPTShortcutMaster.Core</RootNamespace>
+    <Description>纯逻辑层：快捷键解析/匹配、命令注册表、上下文模型、冲突检测、JSON 配置与日志。不依赖 Office。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内置命令库与默认方案，运行时释放到 %AppData% -->
+    <EmbeddedResource Include="..\..\data\commands.json" Link="Data\commands.json" LogicalName="PPTShortcutMaster.Data.commands.json" />
+    <EmbeddedResource Include="..\..\data\defaults.json" Link="Data\defaults.json" LogicalName="PPTShortcutMaster.Data.defaults.json" />
+  </ItemGroup>
+
+</Project>

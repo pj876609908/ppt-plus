@@ -1,0 +1,321 @@
+# PPT Shortcut Master 命令库源表
+#
+# 由 tools/gen-commands.ps1 读取，生成 data/commands.json（会作为内嵌资源编译进 Core 程序集）。
+# 本文件必须以 UTF-8 保存；生成脚本用显式 UTF-8 读取，不依赖 PowerShell 的默认编码。
+#
+# 以 '#' 开头的行会成为 commands.json 里的 _comment 说明；空行忽略。
+#
+# 数据行字段以 '|' 分隔，共 10 段：
+#   id | 中文名 | 英文名 | 分类 | 执行方式 | idMso候选(逗号分隔) | contexts(逗号分隔) | min | max | 关键词
+#
+#   执行方式: Interop / Custom / Composite 由插件自己用 PowerPoint 对象模型实现 -> availability=Verified
+#             Mso 通过 CommandBars.ExecuteMso 调用内置控件 -> availability=Unverified，待扫描工具实测
+#   idMso候选: 仅 Mso 需要。idMso 没有公开的运行时枚举 API，只能给候选拼写，
+#              由 tools/CommandScanner 在用户实际 Office 版本上逐个探测，命中的写回 commandId。
+#   contexts : 留空 = Any。取值见 ContextMask（ShapeSelected/MultipleShapes/SingleShape/TextEditing/
+#              NoSelection/SlideSelected/SlideShow/ModalDialog/NoPresentation/Editing/Any）
+#   min/max  : 对选中形状数量的约束，留空 = 不限
+#
+# 规划依据：§5.1 命令分类、§5.2 命令状态分级、§5.3 命令扫描与验证流程
+align_left|左对齐|Align Left|Alignment|Interop||MultipleShapes|2||对齐,靠左,左对齐
+align_right|右对齐|Align Right|Alignment|Interop||MultipleShapes|2||对齐,靠右,右对齐
+align_top|顶端对齐|Align Top|Alignment|Interop||MultipleShapes|2||对齐,顶对齐,上对齐
+align_bottom|底端对齐|Align Bottom|Alignment|Interop||MultipleShapes|2||对齐,底对齐,下对齐
+align_center_horizontal|水平居中|Align Centers|Alignment|Interop||MultipleShapes|2||对齐,水平居中,横向居中
+align_center_vertical|垂直居中|Align Middles|Alignment|Interop||MultipleShapes|2||对齐,垂直居中,纵向居中
+distribute_horizontal|横向分布|Distribute Horizontally|Alignment|Interop||MultipleShapes|3||分布,横向,等间距,水平间距
+distribute_vertical|纵向分布|Distribute Vertically|Alignment|Interop||MultipleShapes|3||分布,纵向,等间距,垂直间距
+center_on_slide_horizontal|页面水平居中|Center Horizontally on Slide|Alignment|Interop||ShapeSelected|1||页面居中,水平居中,幻灯片居中
+center_on_slide_vertical|页面垂直居中|Center Vertically on Slide|Alignment|Interop||ShapeSelected|1||页面居中,垂直居中,幻灯片居中
+center_on_slide|页面居中（水平+垂直）|Center on Slide|Alignment|Composite||ShapeSelected|1||页面居中,居中,正中央
+equal_width|等宽|Equal Width|Alignment|Interop||MultipleShapes|2||等宽,统一宽度,相同宽度
+equal_height|等高|Equal Height|Alignment|Interop||MultipleShapes|2||等高,统一高度,相同高度
+equal_size|等宽等高|Equal Size|Alignment|Interop||MultipleShapes|2||等大,统一尺寸,相同大小
+align_to_slide_left|靠左到页面边缘|Align to Slide Left|Alignment|Interop||ShapeSelected|1||贴左,页面左,靠左边缘
+align_to_slide_right|靠右到页面边缘|Align to Slide Right|Alignment|Interop||ShapeSelected|1||贴右,页面右,靠右边缘
+align_to_slide_top|靠上到页面边缘|Align to Slide Top|Alignment|Interop||ShapeSelected|1||贴上,页面顶,靠上边缘
+align_to_slide_bottom|靠下到页面边缘|Align to Slide Bottom|Alignment|Interop||ShapeSelected|1||贴下,页面底,靠下边缘
+nudge_left|向左微调|Nudge Left|Arrange|Interop||ShapeSelected|1||微调,左移,移动
+nudge_right|向右微调|Nudge Right|Arrange|Interop||ShapeSelected|1||微调,右移,移动
+nudge_up|向上微调|Nudge Up|Arrange|Interop||ShapeSelected|1||微调,上移,移动
+nudge_down|向下微调|Nudge Down|Arrange|Interop||ShapeSelected|1||微调,下移,移动
+select_all_shapes|选中本页全部形状|Select All Shapes on Slide|Arrange|Custom||NoPresentation,TextEditing,MultipleShapes,SingleShape,SlideSelected,NoSelection|0||全选,选择形状
+FileSave|保存|Save|File|Mso|FileSave||||保存
+FileSaveAs|另存为|Save As|File|Mso|FileSaveAs,FileSaveAsMenu||||另存,保存为
+FileOpen|打开|Open|File|Mso|FileOpen||||打开
+FileNew|新建|New|File|Mso|FileNew||||新建
+FileClose|关闭|Close|File|Mso|FileClose||||关闭
+FilePrint|打印|Print|File|Mso|FilePrint,PrintDialogAndProperties||||打印
+FilePrintPreview|打印预览|Print Preview|File|Mso|FilePrintPreview,PrintPreviewAndPrint||||预览,打印预览
+FileSendAsAttachment|以邮件附件发送|Send as Attachment|File|Mso|FileSendAsAttachment||||邮件,附件,发送
+FileDocumentProperties|文档属性|Document Properties|File|Mso|FileDocumentProperties,FileProperties||||属性,信息
+Undo|撤消|Undo|Edit|Mso|Undo||||撤消,撤销
+Redo|重做|Redo|Edit|Mso|Redo||||重做,恢复
+Cut|剪切|Cut|Edit|Mso|Cut||||剪切
+Copy|复制|Copy|Edit|Mso|Copy||||复制
+Paste|粘贴|Paste|Edit|Mso|Paste||||粘贴
+PasteSpecial|选择性粘贴|Paste Special|Edit|Mso|PasteSpecial,PasteSpecialDialog||||选择性粘贴,粘贴为
+PasteKeepTextOnly|只保留文本粘贴|Paste Text Only|Edit|Mso|PasteTextOnly,PasteKeepTextOnly,PasteValues||||纯文本,无格式粘贴
+SelectAll|全选|Select All|Edit|Mso|SelectAll||||全选
+ObjectDuplicate|再制对象|Duplicate|Edit|Mso|ObjectDuplicate,Duplicate||||再制,复制副本
+FindDialog|查找|Find|Edit|Mso|Find,FindDialog,NavFind||||查找,搜索
+ReplaceDialog|替换|Replace|Edit|Mso|Replace,ReplaceDialog,FindAndReplace||||替换
+HyperlinkInsert|插入超链接|Insert Hyperlink|Edit|Mso|HyperlinkInsert,InsertHyperlink||||超链接,链接
+FormatPainter|格式刷|Format Painter|Edit|Mso|ObjectFormatPainter,FormatPainter||||格式刷,刷格式
+Bold|加粗|Bold|Text|Mso|Bold||||加粗,粗体
+Italic|斜体|Italic|Text|Mso|Italic||||斜体,倾斜
+Underline|下划线|Underline|Text|Mso|Underline||||下划线
+Strikethrough|删除线|Strikethrough|Text|Mso|Strikethrough,FontStrikethrough||||删除线,中划线
+Subscript|下标|Subscript|Text|Mso|Subscript,FontSubscript||||下标
+Superscript|上标|Superscript|Text|Mso|Superscript,FontSuperscript||||上标
+FontColorPicker|字体颜色|Font Color|Text|Mso|FontColorPicker,FontColorGallery||||字色,字体颜色,颜色
+FontSize|字号|Font Size|Text|Mso|FontSize,FontSizeComboBox,FontSizeGallery||||字号,字体大小
+GrowFont|增大字号|Grow Font|Text|Mso|GrowFont,FontSizeIncrease,FontGrow||||增大字号,放大字
+ShrinkFont|减小字号|Shrink Font|Text|Mso|ShrinkFont,FontSizeDecrease,FontShrink||||减小字号,缩小字
+AlignLeft|段落左对齐|Align Text Left|Text|Mso|AlignLeft,ParagraphAlignLeft||||左对齐,段落左
+AlignCenter|段落居中|Center Text|Text|Mso|AlignCenter,ParagraphAlignCenter||||居中,段落居中
+AlignRight|段落右对齐|Align Text Right|Text|Mso|AlignRight,ParagraphAlignRight||||右对齐,段落右
+AlignJustify|段落两端对齐|Justify Text|Text|Mso|AlignJustify,ParagraphAlignJustify,JustifyLow||||两端对齐,分散对齐
+BulletsGallery|项目符号|Bullets|Text|Mso|Bullets,BulletsGallery,ParagraphBulletsGallery||||项目符号,圆点
+NumberingGallery|编号|Numbering|Text|Mso|Numbering,NumberingGallery,ParagraphNumberingGallery||||编号,数字列表
+DecreaseIndent|减少缩进|Decrease Indent|Text|Mso|DecreaseIndent,ParagraphDecreaseIndent||||减少缩进,左移缩进
+IncreaseIndent|增加缩进|Increase Indent|Text|Mso|IncreaseIndent,ParagraphIncreaseIndent||||增加缩进,右移缩进
+DecreaseListLevel|提高列表级别|Decrease List Level|Text|Mso|DecreaseListLevel,Promote||||提高级别,升级
+IncreaseListLevel|降低列表级别|Increase List Level|Text|Mso|IncreaseListLevel,Demote||||降低级别,降级
+LineSpacing|行距|Line Spacing|Text|Mso|LineSpacing,LineSpacingGallery,ParagraphLineSpacing||||行距,行间距
+ChangeCase|更改大小写|Change Case|Text|Mso|ChangeCase,TextChangeCase||||大小写,大写,小写
+ClearFormatting|清除格式|Clear Formatting|Text|Mso|ClearFormatting,ClearAllFormatting||||清除格式,去格式
+FontDialog|字体对话框|Font Dialog|Text|Mso|FontDialog,FontDialogFontTab,CharacterFormatting||||字体,字符格式
+TextDirectionGallery|文字方向|Text Direction|Text|Mso|TextDirectionGallery,TextDirection||||文字方向,方向
+ConvertToSmartArt|转换为 SmartArt|Convert to SmartArt|Text|Mso|ConvertToSmartArt||||smartart,转换为智能图形
+ParagraphDialog|段落对话框|Paragraph|Text|Mso|ParagraphDialog||||段落设置
+TextVerticalAlignmentGallery|文本垂直对齐|Vertical Alignment|Text|Mso|TextVerticalAlignmentGallery||||垂直对齐,文本垂直
+TextAlignGallery|文本对齐方式|Text Alignment|Text|Mso|TextAlignGallery||||文本对齐
+WordWrap|自动换行|Word Wrap|Text|Mso|WordWrap||||自动换行
+ColumnsDialog|分栏|Columns|Text|Mso|ColumnsDialog||||分栏
+TextHighlightColorPicker|文本突出显示颜色|Text Highlight Color|Text|Mso|TextHighlightColorPicker,HighlightColorPicker||||突出显示,荧光笔
+BulletsAndNumberingDialog|项目符号和编号设置|Bullets and Numbering|Text|Mso|BulletsAndNumberingDialog||||项目符号设置,编号设置
+TextFillColorGallery|文本填充|Text Fill|Text|Mso|TextFillColorGallery,TextFillGallery||||文本填充
+TextOutlineColorGallery|文本轮廓|Text Outline|Text|Mso|TextOutlineColorGallery,TextOutlineGallery||||文本轮廓,文字边框
+TextDirectionVertical|竖排文字|Vertical Text|Text|Mso|TextDirectionVertical||||竖排,竖向文字
+ObjectBringToFront|置于顶层|Bring to Front|Arrange|Mso|ObjectBringToFront||||置顶,最上层
+ObjectSendToBack|置于底层|Send to Back|Arrange|Mso|ObjectSendToBack||||置底,最下层
+ObjectBringForward|上移一层|Bring Forward|Arrange|Mso|ObjectBringForward||||上移,前移一层
+ObjectSendBackward|下移一层|Send Backward|Arrange|Mso|ObjectSendBackward||||下移,后移一层
+SelectionPane|选择窗格|Selection Pane|Arrange|Mso|SelectionPane,ObjectSelectionPane,SelectionAndVisibility||||选择窗格,图层面板
+ObjectGroup|组合|Group|Group|Mso|ObjectGroup,Group,ShapesGroup||||组合,群组
+ObjectUngroup|取消组合|Ungroup|Group|Mso|ObjectUngroup,Ungroup,ShapesUngroup||||取消组合,解组
+ObjectRegroup|重新组合|Regroup|Group|Mso|ObjectRegroup,Regroup||||重新组合
+ObjectRotateRight90|向右旋转 90 度|Rotate Right 90|Shape|Mso|ObjectRotateRight90,RotateRight90||||旋转,右转
+ObjectRotateLeft90|向左旋转 90 度|Rotate Left 90|Shape|Mso|ObjectRotateLeft90,RotateLeft90||||旋转,左转
+ObjectFlipHorizontal|水平翻转|Flip Horizontal|Shape|Mso|ObjectFlipHorizontal,FlipHorizontal||||翻转,镜像,水平
+ObjectFlipVertical|垂直翻转|Flip Vertical|Shape|Mso|ObjectFlipVertical,FlipVertical||||翻转,镜像,垂直
+ObjectRotateGallery|旋转菜单|Rotate Menu|Shape|Mso|ObjectRotateGallery,RotateGallery||||旋转菜单
+ShapeFillGallery|形状填充|Shape Fill|Shape|Mso|ShapeFillGallery,FillGallery||||填充,底色
+ShapeOutlineGallery|形状轮廓|Shape Outline|Shape|Mso|ShapeOutlineGallery,OutlineGallery,LineGallery||||轮廓,边框,线条
+ShapeEffectsGallery|形状效果|Shape Effects|Shape|Mso|ShapeEffectsGallery||||效果,形状效果
+ShapeStylesGallery|形状样式|Shape Styles|Shape|Mso|ShapeStylesGallery,QuickStyleGallery||||样式,快速样式
+ChangeShape|更改形状|Change Shape|Shape|Mso|ChangeShape,ShapeChangeGallery||||更改形状,换形状
+ShapeFillNoFill|无填充|No Fill|Shape|Mso|ShapeFillNoFill||||无填充,透明填充
+ShapeOutlineNoOutline|无轮廓|No Outline|Shape|Mso|ShapeOutlineNoOutline||||无轮廓,无边框
+SnapToGrid|对齐网格|Snap to Grid|Shape|Mso|SnapToGrid||||网格,吸附
+ShapeFillMoreGradients|渐变填充|Gradient Fill|Shape|Mso|ShapeFillMoreGradients,GradientFill||||渐变填充
+ShapeOutlineWeightGallery|线条粗细|Outline Weight|Shape|Mso|ShapeOutlineWeightGallery,OutlineWeightGallery||||线条粗细,边框粗细
+ShapeOutlineDashesGallery|虚线线型|Dashes|Shape|Mso|ShapeOutlineDashesGallery||||虚线
+ShapeEffectsShadowGallery|阴影效果|Shadow|Shape|Mso|ShapeEffectsShadowGallery,ShadowGallery||||阴影
+ShapeEffectsReflectionGallery|映像效果|Reflection|Shape|Mso|ShapeEffectsReflectionGallery,ReflectionGallery||||映像,反射
+ShapeEffectsGlowGallery|发光效果|Glow|Shape|Mso|ShapeEffectsGlowGallery,GlowGallery||||发光
+ShapeEffectsSoftEdgesGallery|柔化边缘|Soft Edges|Shape|Mso|ShapeEffectsSoftEdgesGallery||||柔化边缘
+ShapeEffectsBevelGallery|棱台效果|Bevel|Shape|Mso|ShapeEffectsBevelGallery||||棱台
+ShapeEffects3DRotationGallery|三维旋转|3-D Rotation|Shape|Mso|ShapeEffects3DRotationGallery||||三维旋转,3d旋转
+SizeAndPositionDialog|大小和位置|Size and Position|Shape|Mso|SizeAndPositionDialog,ObjectSizeAndPosition||||大小,位置,尺寸
+PictureInsertFromFile|插入图片|Insert Picture|Picture|Mso|PictureInsertFromFile,PictureInsertFromFileDialog||||图片,插入图片
+PictureCrop|裁剪|Crop|Picture|Mso|PictureCrop,CropTool||||裁剪,剪裁
+PictureChange|更改图片|Change Picture|Picture|Mso|PictureChange,ChangePictureDialog||||更改图片,替换图片
+PictureCompress|压缩图片|Compress Pictures|Picture|Mso|PictureCompress,CompressPictures||||压缩,减小体积
+PictureReset|重置图片|Reset Picture|Picture|Mso|PictureReset,PictureResetPicture,ResetPicture||||重置,还原图片
+PictureStylesGallery|图片样式|Picture Styles|Picture|Mso|PictureStylesGallery,PictureStyleGallery||||图片样式
+PictureBorderGallery|图片边框|Picture Border|Picture|Mso|PictureBorderGallery,PictureBorderColorGallery||||图片边框
+PictureRecolorGallery|图片颜色|Recolor|Picture|Mso|PictureRecolorGallery||||重新着色,图片颜色
+PictureCorrectionsGallery|更正|Corrections|Picture|Mso|PictureCorrectionsGallery||||更正,锐化,亮度对比度
+PictureArtisticEffectsGallery|艺术效果|Artistic Effects|Picture|Mso|PictureArtisticEffectsGallery||||艺术效果
+PictureCropToShape|裁剪为形状|Crop to Shape|Picture|Mso|PictureCropToShape||||裁剪为形状
+PictureEffectsGallery|图片效果|Picture Effects|Picture|Mso|PictureEffectsGallery||||图片效果
+ShapesGallery|插入形状|Shapes|Insert|Mso|ShapesGallery,ShapesInsertGallery,InsertShapesGallery||||形状,插入形状
+TextBoxInsert|插入文本框|Text Box|Insert|Mso|TextBoxInsert,InsertTextBox||||文本框
+TableInsertDialog|插入表格|Insert Table|Insert|Mso|TableInsertDialog,InsertTableDialog,TableInsertGallery||||表格,插入表格
+ChartInsert|插入图表|Insert Chart|Insert|Mso|ChartInsert,InsertChart,ChartInsertDialog||||图表
+SmartArtInsert|插入 SmartArt|Insert SmartArt|Insert|Mso|SmartArtInsert,InsertSmartArt||||smartart
+WordArtInsert|插入艺术字|WordArt|Insert|Mso|WordArtInsert,InsertWordArt,WordArtGallery||||艺术字
+SymbolInsert|插入符号|Symbol|Insert|Mso|SymbolInsert,InsertSymbol||||符号,特殊字符
+IconsInsert|插入图标|Icons|Insert|Mso|IconsInsert,InsertIcons,IconsGallery||||图标
+HeaderFooterInsert|页眉和页脚|Header and Footer|Insert|Mso|HeaderFooterInsert,InsertHeaderFooter||||页眉,页脚
+CommentInsert|新建批注|New Comment|Insert|Mso|CommentInsert,NewComment,InsertComment||||批注,注释
+EquationInsert|插入公式|Equation|Insert|Mso|EquationInsert,InsertEquation,EquationGallery||||公式,方程式
+ScreenClipping|屏幕截图|Screenshot|Insert|Mso|ScreenClipping,ScreenShot,ScreenShotInsert||||截图,屏幕截图
+AudioInsertFromFile|插入音频|Insert Audio|Insert|Mso|AudioInsertFromFile,InsertAudioFromFile,AudioFromFile,PCAudioInsertFromFile||||音频,声音,音乐
+VideoInsertFromFile|插入视频|Insert Video|Insert|Mso|VideoInsertFromFile,InsertVideoFromFile,VideoFromFile,PCVideoInsertFromFile||||视频,影片
+ObjectInsert|插入对象|Insert Object|Insert|Mso|ObjectInsert,InsertObject||||对象,OLE对象
+ZoomInsert|插入摘要缩放定位|Zoom|Insert|Mso|ZoomInsert,InsertZoom,SummaryZoom||||缩放定位,zoom
+OnlinePictureInsert|联机图片|Online Pictures|Insert|Mso|OnlinePictureInsert,PictureInsertOnline||||联机图片,网络图片
+OnlineVideoInsert|联机视频|Online Video|Insert|Mso|OnlineVideoInsert,VideoInsertOnline||||联机视频,网络视频
+Model3DInsert|3D 模型|3D Models|Insert|Mso|Model3DInsert,Insert3DModel||||3d模型,立体模型
+PhotoAlbumInsert|相册|Photo Album|Insert|Mso|PhotoAlbumInsert,AlbumInsert||||相册
+ScreenRecording|屏幕录制|Screen Recording|Insert|Mso|ScreenRecording,ScreenRecordingInsert||||屏幕录制,录屏
+SlideNumberInsert|幻灯片编号|Slide Number|Insert|Mso|SlideNumberInsert||||幻灯片编号,页码
+SelectObjects|选择对象|Select Objects|Insert|Mso|SelectObjects||||选择对象,箭头选择
+DateAndTimeInsert|日期和时间|Date and Time|Insert|Mso|DateAndTimeInsert,InsertDateAndTime||||日期,时间
+ActionInsert|动作设置|Action|Insert|Mso|ActionInsert,InsertAction,ActionSettings||||动作,单击动作
+NewSlide|新建幻灯片|New Slide|Slide|Mso|NewSlide,SlideNewSlide,NewSlideGallery||||新建幻灯片,加页
+SlideDuplicate|复制幻灯片|Duplicate Slide|Slide|Mso|SlideDuplicate,DuplicateSlide||||复制幻灯片,再制幻灯片
+SlideDelete|删除幻灯片|Delete Slide|Slide|Mso|SlideDelete,DeleteSlide||||删除幻灯片
+SlideLayoutGallery|幻灯片版式|Layout|Slide|Mso|SlideLayoutGallery,LayoutGallery,SlideLayout||||版式,布局
+SlideReset|重置幻灯片|Reset|Slide|Mso|SlideReset,ResetSlide||||重置
+SlideHide|隐藏幻灯片|Hide Slide|Slide|Mso|SlideHide,HideSlide||||隐藏幻灯片
+SlideShowSetupDialog|设置放映方式|Set Up Slide Show|Slide|Mso|SlideShowSetupDialog,SetUpSlideShow,SlideShowSetup||||放映设置
+SlideTransitionGallery|切换效果|Transitions|Slide|Mso|SlideTransitionGallery,TransitionGallery||||切换,转场
+RecordSlideShow|录制幻灯片演示|Record Slide Show|Slide|Mso|RecordSlideShow,SlideShowRecordSlideShow||||录制,录制演示
+RehearseTimings|排练计时|Rehearse Timings|Slide|Mso|RehearseTimings||||排练,计时
+BroadcastSlideShow|广播幻灯片放映|Broadcast Slide Show|Slide|Mso|BroadcastSlideShow||||广播放映
+SlidesFromOutline|从大纲新建幻灯片|Slides from Outline|Slide|Mso|SlidesFromOutline,NewSlidesFromOutline||||从大纲,大纲导入
+SlideReuseSlides|重用幻灯片|Reuse Slides|Slide|Mso|SlideReuseSlides,ReuseSlides||||重用幻灯片,从其他文件导入
+SlideSectionAdd|新增节|Add Section|Slide|Mso|SlideSectionAdd,SectionAdd||||新增节,添加分区
+SlideShowLoopContinuously|循环放映|Loop Continuously|Slide|Mso|SlideShowLoopContinuously||||循环放映
+SlideShowUseTimings|使用计时|Use Timings|Slide|Mso|SlideShowUseTimings||||使用计时
+SlideShowPlayNarration|播放旁白|Play Narrations|Slide|Mso|SlideShowPlayNarration,PlayNarrations||||旁白
+ViewNormal|普通视图|Normal View|View|Mso|NormalView,ViewNormal,ViewNormalView||||普通视图
+ViewSlideSorter|幻灯片浏览|Slide Sorter|View|Mso|SlideSorterView,ViewSlideSorter||||浏览视图,缩略图视图
+ViewNotesPage|备注页|Notes Page|View|Mso|NotesPageView,ViewNotesPage||||备注页
+ViewReadingView|阅读视图|Reading View|View|Mso|ReadingView,ViewReadingView||||阅读视图
+SlideMasterView|幻灯片母版|Slide Master|View|Mso|SlideMasterView,ViewSlideMaster,SlideMaster||||母版,幻灯片母版
+HandoutMasterView|讲义母版|Handout Master|View|Mso|HandoutMasterView,ViewHandoutMaster||||讲义母版
+NotesMasterView|备注母版|Notes Master|View|Mso|NotesMasterView,ViewNotesMaster||||备注母版
+SlideShowFromBeginning|从头开始放映|From Beginning|View|Mso|SlideShowFromBeginning||||放映,从头放映
+SlideShowFromCurrentSlide|从当前幻灯片放映|From Current Slide|View|Mso|SlideShowFromCurrentSlide,SlideShowFromCurrent||||放映,当前页放映
+PresenterView|演示者视图|Presenter View|View|Mso|PresenterView,SlideShowPresenterView||||演示者视图
+ZoomFitToWindow|缩放至窗口大小|Zoom to Fit|View|Mso|ZoomFitToWindow,ZoomToFit,FitToWindow||||适应窗口,缩放至窗口
+Zoom100Percent|实际大小|Zoom 100 Percent|View|Mso|Zoom100Percent,Zoom100,ZoomPercent100||||100%,实际大小
+ZoomDialog|显示比例|Zoom|View|Mso|ZoomDialog||||缩放比例,显示比例
+RulerShow|标尺|Ruler|View|Mso|RulerShow,ViewRuler,Ruler||||标尺
+GridAndGuidesDialog|网格和参考线|Grid and Guides|View|Mso|GridAndGuidesDialog,GridGuidesDialog,GuidesDialog||||网格,参考线设置
+GuidesShow|参考线|Guides|View|Mso|GuidesShow,ShowGuides||||参考线
+GridShow|网格|Grid|View|Mso|GridShow,ShowGrid||||网格
+CommentsShow|显示批注|Show Comments|View|Mso|CommentsShow,ShowComments||||批注显示
+NotesShow|显示备注|Show Notes|View|Mso|NotesShow,ShowNotes||||备注显示
+NewWindow|新建窗口|New Window|View|Mso|NewWindow,WindowNew||||新窗口
+WindowsArrangeAll|全部重排|Arrange All|View|Mso|WindowsArrangeAll||||重排窗口
+SlideShowNextSlide|放映下一张|Next Slide|View|Mso|SlideShowNextSlide||||下一张
+SlideShowPreviousSlide|放映上一张|Previous Slide|View|Mso|SlideShowPreviousSlide||||上一张
+SlideShowEndShow|结束放映|End Show|View|Mso|SlideShowEndShow,EndShow||||结束放映
+SwitchWindowsGallery|切换窗口|Switch Windows|View|Mso|SwitchWindowsGallery,WindowSwitchWindows||||切换窗口
+Spelling|拼写检查|Spelling|Review|Mso|Spelling,SpellingDialog,ProofingSpelling,SpellingCheck||||拼写,校对
+Thesaurus|同义词库|Thesaurus|Review|Mso|Thesaurus,ThesaurusDialog||||同义词
+TranslateText|翻译|Translate|Review|Mso|Translate,TranslateText||||翻译
+CommentDelete|删除批注|Delete Comment|Review|Mso|CommentDelete,DeleteComment||||删除批注
+CheckAccessibility|检查辅助功能|Check Accessibility|Review|Mso|CheckAccessibility,AccessibilityChecker||||辅助功能,无障碍
+AutoCorrectOptions|自动更正选项|AutoCorrect Options|Review|Mso|AutoCorrectOptions,AutoCorrectOptionsDialog||||自动更正
+InkConvertToShapes|墨迹转换为形状|Ink to Shape|Review|Mso|InkConvertToShapes,ConvertInkToShape||||墨迹,手写转形状
+InkConvertToText|墨迹转换为文本|Ink to Text|Review|Mso|InkConvertToText,ConvertInkToText||||墨迹转文本,手写转文字
+ComparePresentations|比较演示文稿|Compare|Review|Mso|ComparePresentations,CompareAndMergePresentation||||比较,合并演示文稿
+SetProofingLanguage|设置校对语言|Language|Review|Mso|SetProofingLanguage,LanguageDialog||||语言,校对语言
+ThemeGallery|主题|Themes|Design|Mso|ThemeGallery,ThemesGallery||||主题
+ThemeColorsGallery|主题颜色|Theme Colors|Design|Mso|ThemeColorsGallery||||主题颜色,配色方案
+ThemeFontsGallery|主题字体|Theme Fonts|Design|Mso|ThemeFontsGallery||||主题字体
+ThemeEffectsGallery|主题效果|Theme Effects|Design|Mso|ThemeEffectsGallery||||主题效果
+FormatBackground|设置背景格式|Format Background|Design|Mso|FormatBackground,FormatBackgroundDialog||||背景,背景格式
+SlideSizeDialog|幻灯片大小|Slide Size|Design|Mso|SlideSizeDialog,PageSetupDialog||||页面大小,幻灯片大小
+DesignIdeasGallery|设计灵感|Designer|Design|Mso|DesignIdeasGallery,DesignIdeas,DesignerGallery||||设计灵感,智能设计
+SlideMasterThemesGallery|母版主题|Master Themes|SlideMaster|Mso|SlideMasterThemesGallery||||母版主题
+SlideMasterBackgroundStylesGallery|母版背景样式|Background Styles|SlideMaster|Mso|SlideMasterBackgroundStylesGallery,BackgroundStylesGallery||||背景样式
+SlideMasterClose|关闭母版视图|Close Master View|SlideMaster|Mso|SlideMasterClose,MasterClose||||关闭母版
+SlideMasterInsertLayout|插入版式|Insert Layout|SlideMaster|Mso|SlideMasterInsertLayout,InsertLayout||||插入版式
+SlideMasterInsertPlaceholder|插入占位符|Insert Placeholder|SlideMaster|Mso|SlideMasterInsertPlaceholder,InsertPlaceholder||||占位符
+SlideMasterPreserve|保留母版|Preserve Master|SlideMaster|Mso|SlideMasterPreserve,PreserveMaster||||保留母版
+SlideMasterHideBackgroundGraphics|隐藏背景图形|Hide Background Graphics|SlideMaster|Mso|SlideMasterHideBackgroundGraphics,HideBackgroundGraphics||||隐藏背景图形
+TableInsertRowsAbove|在上方插入行|Insert Rows Above|Table|Mso|TableInsertRowsAbove||||插入行,上行
+TableInsertRowsBelow|在下方插入行|Insert Rows Below|Table|Mso|TableInsertRowsBelow||||插入行,下行
+TableInsertColumnsLeft|在左侧插入列|Insert Columns Left|Table|Mso|TableInsertColumnsLeft||||插入列,左列
+TableInsertColumnsRight|在右侧插入列|Insert Columns Right|Table|Mso|TableInsertColumnsRight||||插入列,右列
+TableDeleteRows|删除行|Delete Rows|Table|Mso|TableDeleteRows||||删除行
+TableDeleteColumns|删除列|Delete Columns|Table|Mso|TableDeleteColumns||||删除列
+TableDeleteCellsDialog|删除单元格|Delete Cells|Table|Mso|TableDeleteCellsDialog,TableDeleteCells||||删除单元格
+TableDelete|删除表格|Delete Table|Table|Mso|TableDelete||||删除表格
+TableMergeCells|合并单元格|Merge Cells|Table|Mso|TableMergeCells||||合并单元格
+TableSplitCells|拆分单元格|Split Cells|Table|Mso|TableSplitCells||||拆分单元格
+TableDistributeRows|等分行|Distribute Rows|Table|Mso|TableDistributeRows,TableDistributeRowsEvenly||||等分行,平均分布行
+TableDistributeColumns|等分列|Distribute Columns|Table|Mso|TableDistributeColumns,TableDistributeColumnsEvenly||||等分列,平均分布列
+TableStylesGallery|表格样式|Table Styles|Table|Mso|TableStylesGallery||||表格样式
+TableHeaderRow|标题行|Header Row|Table|Mso|TableHeaderRow,TableStyleOptionsHeaderRow||||标题行
+TableTotalRow|汇总行|Total Row|Table|Mso|TableTotalRow,TableStyleOptionsTotalRow||||汇总行
+TableBordersGallery|表格边框|Borders|Table|Mso|TableBordersGallery||||表格边框
+TableShadingGallery|单元格底纹|Shading|Table|Mso|TableShadingGallery||||底纹,单元格填充
+TableCellAlignGallery|单元格对齐方式|Cell Alignment|Table|Mso|TableCellAlignGallery||||单元格对齐
+TableDrawTable|绘制表格|Draw Table|Table|Mso|TableDrawTable||||绘制表格
+TableConvertToText|转换为文本|Convert to Text|Table|Mso|TableConvertToText||||表格转文本
+TableExcelSpreadsheet|Excel 电子表格|Excel Spreadsheet|Table|Mso|TableExcelSpreadsheet,TableInsertExcelSpreadsheet||||excel表格
+TableStyleOptionsBandedRows|镶边行|Banded Rows|Table|Mso|TableStyleOptionsBandedRows,TableBandedRows||||镶边行
+TableStyleOptionsBandedColumns|镶边列|Banded Columns|Table|Mso|TableStyleOptionsBandedColumns,TableBandedColumns||||镶边列
+TableStyleOptionsFirstColumn|第一列|First Column|Table|Mso|TableStyleOptionsFirstColumn||||第一列
+TableStyleOptionsLastColumn|最后一列|Last Column|Table|Mso|TableStyleOptionsLastColumn||||最后一列
+TransitionApplyToAll|切换全部应用|Apply To All|Transition|Mso|TransitionApplyToAll,SlideShowApplyToAll,ApplyToAll||||全部应用
+SlideTransitionSoundGallery|切换声音|Transition Sound|Transition|Mso|SlideTransitionSoundGallery,TransitionSoundGallery||||切换声音,转场声音
+TransitionAdvanceOnClick|单击鼠标时换片|On Mouse Click|Transition|Mso|TransitionAdvanceOnClick,AdvanceOnClick||||单击换片
+TransitionAdvanceAfterTime|自动换片时间|After|Transition|Mso|TransitionAdvanceAfterTime,AdvanceAfterTime||||自动换片
+SectionManager|节管理|Sections|Transition|Mso|SectionManager,SectionsDialog,SectionAdd||||节,分区
+CustomShowInsert|自定义放映|Custom Slide Show|Transition|Mso|CustomShowInsert,CustomSlideShow,CustomSlideShowDialog||||自定义放映
+CustomAnimationGallery|动画效果库|Animation Gallery|Animation|Mso|CustomAnimationGallery,AnimationGallery||||动画效果
+AnimationAddEffect|添加动画|Add Animation|Animation|Mso|AnimationAddEffect,AddAnimationEffect||||添加动画
+AnimationStartGallery|动画开始方式|Start|Animation|Mso|AnimationStartGallery||||开始方式,单击时开始
+AnimationEffectOptionsDialog|动画效果选项|Effect Options|Animation|Mso|AnimationEffectOptionsDialog,EffectOptionsDialog||||效果选项
+MotionPathsGallery|动作路径|Motion Paths|Animation|Mso|MotionPathsGallery,AnimationMotionPathsGallery||||动作路径,路径动画
+AnimationTrigger|动画触发器|Trigger|Animation|Mso|AnimationTrigger,TriggerAnimation||||触发器
+AnimationPreviewPlay|预览动画|Preview|Animation|Mso|AnimationPreviewPlay,PreviewAnimation||||预览动画
+AnimationMoveEarlier|向前移动动画|Move Earlier|Animation|Mso|AnimationMoveEarlier,MoveEarlier||||提前,前移动画
+AnimationMoveLater|向后移动动画|Move Later|Animation|Mso|AnimationMoveLater,MoveLater||||延后,后移动画
+AnimationPainter|动画刷|Animation Painter|Animation|Mso|AnimationPainter||||动画刷
+CreateVideo|创建视频|Create a Video|Export|Mso|CreateVideo,ExportCreateVideo||||导出视频,生成视频
+CreateHandouts|创建讲义|Create Handouts|Export|Mso|CreateHandouts,ExportCreateHandouts||||讲义,导出到word
+PackageForCD|打包成 CD|Package for CD|Export|Mso|PackageForCD,ExportPackageForCD||||打包
+PublishSlides|发布幻灯片|Publish Slides|Export|Mso|PublishSlides||||发布幻灯片
+SaveAsPDF|导出为 PDF|Create PDF|Export|Mso|SaveAsPDF,ExportAsFixedFormat,FileSaveAsPDF||||导出pdf,发布pdf
+SaveAsOtherFormats|另存为其他格式|Save As Other Formats|Export|Mso|SaveAsOtherFormats||||另存格式
+SaveAsTemplate|另存为模板|Save as Template|Export|Mso|SaveAsTemplate||||模板,保存模板
+ProtectPresentation|用密码加密|Encrypt with Password|Security|Mso|ProtectPresentation,EncryptWithPassword,FileEncrypt||||加密,密码保护
+MarkAsFinal|标记为最终状态|Mark as Final|Security|Mso|MarkAsFinal||||最终版本,只读标记
+DocumentInspector|检查文档|Inspect Document|Security|Mso|DocumentInspector,InspectDocument||||文档检查器,检查兼容性
+DeleteAllComments|删除所有批注|Delete All Comments|Security|Mso|DeleteAllComments||||删除全部批注
+MacroPlay|运行宏|Run Macro|Custom|Mso|MacroPlay,MacrosDialog,ViewMacros||||宏,运行宏
+MacroRecord|录制宏|Record Macro|Custom|Mso|MacroRecord||||录制宏
+MacroSecurity|宏安全性|Macro Security|Custom|Mso|MacroSecurity||||宏安全
+OptionsDialog|PowerPoint 选项|PowerPoint Options|Custom|Mso|ApplicationOptions,PowerPointOptions,OptionsDialog||||选项,首选项
+InkPenGallery|画笔|Pens|Draw|Mso|InkPenGallery,PenGallery,InkPens||||笔,画笔
+InkHighlighterGallery|荧光笔|Highlighters|Draw|Mso|InkHighlighterGallery,HighlighterGallery||||荧光笔
+InkEraser|橡皮擦|Eraser|Draw|Mso|InkEraser,InkEraserTool||||橡皮擦,擦除
+InkRuler|墨迹标尺|Ink Ruler|Draw|Mso|InkRuler,InkRulerInsert||||墨迹标尺,直尺
+InkReplayAnimation|墨迹重播|Ink Replay|Draw|Mso|InkReplayAnimation,InkReplay||||墨迹重播,重播动画
+InkMathAssistant|墨迹数学助手|Math Assistant|Draw|Mso|InkMathAssistant,MathAssistant||||墨迹数学,手写公式
+InkStartInking|开始墨迹书写|Start Inking|Draw|Mso|InkStartInking||||开始书写
+InkEraseAll|擦除所有墨迹|Erase All Ink|Draw|Mso|InkEraseAll,EraseAllInk||||擦除墨迹
+InkLassoSelect|套索选择|Lasso Select|Draw|Mso|InkLassoSelect,LassoSelect||||套索选择
+OutlineExpandAll|全部展开|Expand All|View|Mso|OutlineExpandAll,ExpandAll||||展开,大纲展开
+OutlineCollapseAll|全部折叠|Collapse All|View|Mso|OutlineCollapseAll,CollapseAll||||折叠,大纲折叠
+OutlineShowFirstLineOnly|仅显示首行|Show First Line Only|View|Mso|OutlineShowFirstLineOnly||||仅首行,大纲首行
+PasteKeepSourceFormatting|保留源格式粘贴|Keep Source Formatting|Edit|Mso|PasteKeepSourceFormatting||||保留源格式
+PasteMergeFormatting|合并格式粘贴|Merge Formatting|Edit|Mso|PasteMergeFormatting||||合并格式
+PasteUseDestinationStyles|使用目标主题粘贴|Use Destination Theme|Edit|Mso|PasteUseDestinationStyles,PasteUseDestinationTheme||||目标主题粘贴
+PastePicture|粘贴为图片|Paste as Picture|Edit|Mso|PastePicture,PasteAsPicture||||粘贴为图片
+ChartEditData|编辑图表数据|Edit Data|Insert|Mso|ChartEditData,ChartEditDataInExcel||||编辑数据,图表数据
+ChartTypeDialog|更改图表类型|Change Chart Type|Insert|Mso|ChartTypeDialog,ChangeChartType||||图表类型
+ChartElementsGallery|添加图表元素|Add Chart Element|Insert|Mso|ChartElementsGallery,ChartAddElement||||图表元素
+ChartStylesGallery|图表样式|Chart Styles|Insert|Mso|ChartStylesGallery||||图表样式
+SmartArtLayoutGallery|SmartArt 布局|SmartArt Layout|Insert|Mso|SmartArtLayoutGallery||||smartart布局
+SmartArtColorsGallery|SmartArt 颜色|SmartArt Colors|Insert|Mso|SmartArtColorsGallery,SmartArtColorGallery||||smartart颜色
+SmartArtStylesGallery|SmartArt 样式|SmartArt Styles|Insert|Mso|SmartArtStylesGallery||||smartart样式
+WordArtStylesGallery|艺术字样式|WordArt Styles|Text|Mso|WordArtStylesGallery,TextStylesGallery||||艺术字样式
+QuickStylesGallery|快速样式|Quick Styles|Text|Mso|QuickStylesGallery||||快速样式
+GrayscaleGallery|颜色或灰度视图|Color or Grayscale|View|Mso|GrayscaleGallery,ViewColorGrayscale,GrayscaleView||||灰度,黑白视图
+UsePresenterView|使用演示者视图|Use Presenter View|View|Mso|UsePresenterView,SlideShowUsePresenterView||||演示者视图开关
+QuickPrint|快速打印|Quick Print|File|Mso|QuickPrint,FilePrintQuick||||快速打印
+FileNewFromTemplate|从模板新建|New from Template|File|Mso|FileNewFromTemplate,NewFromTemplate||||从模板新建
+ResearchPane|研究|Research|Review|Mso|ResearchPane,Research||||研究,参考资料
+StockImagesInsert|库存图像|Stock Images|Insert|Mso|StockImagesInsert,StockImagesGallery||||库存图像,素材图片

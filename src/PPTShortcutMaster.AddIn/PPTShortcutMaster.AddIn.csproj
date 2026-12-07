@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>PPTShortcutMaster.AddIn</AssemblyName>
+    <RootNamespace>PPTShortcutMaster.AddIn</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Description>PowerPoint COM 加载项：IDTExtensibility2 + IRibbonExtensibility 入口、键盘钩子宿主、WPF 设置界面。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PPTShortcutMaster.Core\PPTShortcutMaster.Core.csproj" />
+    <ProjectReference Include="..\PPTShortcutMaster.Office\PPTShortcutMaster.Office.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Ribbon\Ribbon.xml" LogicalName="PPTShortcutMaster.AddIn.Ribbon.xml" />
+  </ItemGroup>
+
+</Project>

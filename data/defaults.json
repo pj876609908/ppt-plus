@@ -1,0 +1,113 @@
+{
+  "_comment": [
+    "PPT Shortcut Master 出厂默认配置（规划 §10 Data/defaults.json）。",
+    "作为内嵌资源编译进 Core 程序集，首次运行时释放到 %AppData%\\PPTShortcutMaster\\Config\\。",
+    "",
+    "默认方案只绑定 executionType = Interop/Composite 的排版命令：",
+    "这些命令的行为完全由本插件代码决定，不依赖任何未经实测的 idMso，因此可以直接标为 Verified。",
+    "原生命令（Mso）需先由 tools/CommandScanner 在用户实际 Office 版本上验证，再由用户自行绑定。",
+    "",
+    "组合键选择原则：一律 Ctrl+Alt+ 前缀，并逐条避开 BuiltInShortcuts 中已知的 PowerPoint 原生组合。",
+    "例如 Ctrl+Alt+V 是 PowerPoint 的\"选择性粘贴\"，所以垂直居中改用 Ctrl+Alt+M。"
+  ],
+  "version": 1,
+  "settings": {
+    "version": 1,
+    "activeProfile": "default",
+    "allowUnverifiedCommands": false,
+    "ignoreInjectedKeys": true,
+    "allowCommandsInSlideShow": false,
+    "allowCommandsWhileEditingText": false,
+    "startPaused": false,
+    "contextRefreshIntervalMs": 150,
+    "logLevel": "Info",
+    "keepBackups": 20,
+    "showHookHealthWarning": true,
+    "treatCtrlAltAsAltGr": false,
+    "nudgeStepPoints": 1.0
+  },
+  "profile": {
+    "id": "default",
+    "name": "默认方案",
+    "description": "内置默认方案：12 个排版增强命令。所有组合键均可在设置界面中修改。",
+    "shortcuts": [
+      {
+        "id": "d01",
+        "key": "Ctrl+Alt+Left",
+        "commandId": "align_left",
+        "enabled": true,
+        "notes": "多个对象左边缘对齐"
+      },
+      {
+        "id": "d02",
+        "key": "Ctrl+Alt+Right",
+        "commandId": "align_right",
+        "enabled": true,
+        "notes": "多个对象右边缘对齐"
+      },
+      {
+        "id": "d03",
+        "key": "Ctrl+Alt+Up",
+        "commandId": "align_top",
+        "enabled": true,
+        "notes": "多个对象顶端对齐"
+      },
+      {
+        "id": "d04",
+        "key": "Ctrl+Alt+Down",
+        "commandId": "align_bottom",
+        "enabled": true,
+        "notes": "多个对象底端对齐"
+      },
+      {
+        "id": "d05",
+        "key": "Ctrl+Alt+H",
+        "commandId": "align_center_horizontal",
+        "enabled": true,
+        "notes": "多个对象水平中心对齐"
+      },
+      {
+        "id": "d06",
+        "key": "Ctrl+Alt+M",
+        "commandId": "align_center_vertical",
+        "enabled": true,
+        "notes": "多个对象垂直中心对齐（Ctrl+Alt+V 与 PowerPoint 选择性粘贴冲突，故用 M）"
+      },
+      {
+        "id": "d07",
+        "key": "Ctrl+Alt+Shift+Left",
+        "commandId": "distribute_horizontal",
+        "enabled": true,
+        "notes": "多个对象水平等间距（至少 3 个）"
+      },
+      {
+        "id": "d08",
+        "key": "Ctrl+Alt+Shift+Up",
+        "commandId": "distribute_vertical",
+        "enabled": true,
+        "notes": "多个对象垂直等间距（至少 3 个）"
+      },
+      {
+        "id": "d09",
+        "key": "Ctrl+Alt+C",
+        "commandId": "center_on_slide",
+        "enabled": true,
+        "notes": "对象居中到幻灯片，不改变宽高"
+      },
+      {
+        "id": "d10",
+        "key": "Ctrl+Alt+W",
+        "commandId": "equal_width",
+        "enabled": true,
+        "notes": "以 ShapeRange 中首个对象为基准统一宽度，不改变位置"
+      },
+      {
+        "id": "d11",
+        "key": "Ctrl+Alt+E",
+        "commandId": "equal_height",
+        "enabled": true,
+        "notes": "以 ShapeRange 中首个对象为基准统一高度，不改变位置"
+      }
+    ]
+  }
+}

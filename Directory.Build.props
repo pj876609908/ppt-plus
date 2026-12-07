@@ -1,0 +1,34 @@
+<Project>
+
+  <!--
+    共享构建设置。
+
+    本机没有 Visual Studio / MSBuild / .NET Framework 参考程序集，
+    因此使用 SDK 风格工程 + .NET SDK 自带的 Roslyn 构建 net48 目标。
+    Microsoft.NETFramework.ReferenceAssemblies 提供 v4.8 参考程序集（仅构建期，不进入输出）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>PPT Shortcut Master</Product>
+    <Company>PPT Shortcut Master</Company>
+    <Copyright>Copyright © 2026</Copyright>
+    <!-- 输出路径带 net48 子目录，便于区分；注册脚本按此路径定位 DLL -->
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- dynamic 晚期绑定 PowerPoint COM 需要 -->
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+</Project>

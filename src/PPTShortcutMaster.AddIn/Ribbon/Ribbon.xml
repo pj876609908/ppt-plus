@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  PPT Shortcut Master 功能区定义。
+
+  回调方法名对应 Connect.cs 中的 public 方法。Connect 使用
+  ClassInterface(ClassInterfaceType.AutoDual)，因此这些 public 方法可以通过
+  IDispatch 被 PowerPoint 找到（若用 ClassInterfaceType.None，自定义回调不可见，
+  这是不用 VSTO 手写 COM 加载项时的常见坑）。
+
+  imageMso 若在当前 Office 版本无效只会显示空白图标，不影响功能；
+  可用 tools/CommandScanner 的 GetImageMso 探测确认。
+-->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="tabPptsm" label="快捷键">
+
+        <group id="grpPptsmMain" label="PPT Shortcut Master">
+          <button id="btnPptsmSettings"
+                  label="快捷键设置"
+                  size="large"
+                  imageMso="SelectionPane"
+                  onAction="OnSettingsClick"
+                  screentip="打开快捷键设置"
+                  supertip="管理快捷键映射、浏览命令库、切换方案、查看运行日志。" />
+
+          <toggleButton id="btnPptsmPause"
+                        label="暂停监听"
+                        size="large"
+                        imageMso="HappyFace"
+                        getPressed="GetPausePressed"
+                        onAction="OnPauseToggle"
+                        screentip="暂停 / 恢复快捷键监听"
+                        supertip="暂停后所有自定义快捷键都放行给 PowerPoint，用于排查冲突。" />
+        </group>
+
+        <group id="grpPptsmTools" label="工具">
+          <button id="btnPptsmCheatsheet"
+                  label="内置快捷键速查"
+                  size="normal"
+                  imageMso="Help"
+                  onAction="OnCheatsheetClick"
+                  screentip="查看 PowerPoint 内置快捷键与当前映射的冲突情况" />
+          <button id="btnPptsmReload"
+                  label="重载配置"
+                  size="normal"
+                  imageMso="FileOpen"
+                  onAction="OnReloadClick"
+                  screentip="从磁盘重新加载配置与命令库，立即生效" />
+          <button id="btnPptsmOpenConfig"
+                  label="打开配置目录"
+                  size="normal"
+                  imageMso="FileSave"
+                  onAction="OnOpenConfigClick"
+                  screentip="在资源管理器中打开 %AppData%\PPTShortcutMaster" />
+          <button id="btnPptsmDiag"
+                  label="写入诊断日志"
+                  size="normal"
+                  imageMso="HappyFace"
+                  onAction="OnDiagnosticsClick"
+                  screentip="把当前上下文、钩子统计等诊断信息写入日志文件" />
+        </group>
+
+        <group id="grpPptsmStatus" label="状态">
+          <labelControl id="lblPptsmStatus" getLabel="GetStatusLabel" />
+        </group>
+
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

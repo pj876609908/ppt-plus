@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PPT Shortcut Master 安装包定义（WiX v5，schema v4）。
+
+  要点：
+  * per-machine 安装，需要管理员权限（UAC 提升）。文件装到
+    C:\Program Files\PPTShortcutMaster\。CodeBase 写的是原始路径（含 "Program Files"
+    里的空格），这与 regasm /codebase 的产物一致，CLR 能正确解析；末级目录名仍刻意
+    避开空格，让 URL 少一个变量。
+  * COM 注册用显式注册表键，而不是 WiX 的 <Class> 元素：<Class> 面向原生 COM，
+    不会生成 .NET 加载所需的 mscoree.dll + Assembly/Class/RuntimeVersion/CodeBase。
+    这里写的键与 regasm /codebase 的产物一致。
+  * 架构不在 Package 上声明（v4/v5 schema 没有 Platform 属性），而由 build-installer.ps1
+    传的 `wix build -arch x64` 决定，组件与注册表随之写入 64 位视图。目标 Office 是 64 位；
+    若要支持 32 位 Office，需要另出一个 x86 包并写 WOW6432Node。
+  * 卸载时 <RemoveFolder> 清掉目录（v5 编译进 RemoveFile 表），注册表键随各自的 Component 一起移除。
+  * 只覆盖 64 位 Office、per-machine 一种组合。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="PPT Shortcut Master"
+           Manufacturer="PPT Shortcut Master"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="A8F3C2D1-4B6E-4F7A-9C2D-1E5B8A3F6D90"
+           Language="2052"
+           Codepage="936"
+           Scope="perMachine"
+           Compressed="yes"
+           InstallerVersion="500">
+    <!-- 这里刻意没有 Platform 属性：v4/v5 schema 不支持（WIX0004），架构来自 -arch x64 -->
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <MajorUpgrade DowngradeErrorMessage="已安装更高版本的 PPT Shortcut Master，无法降级安装。"
+                  Schedule="afterInstallInitialize" />
+
+    <!-- .NET Framework 4.8 检测。
+         不用扩展提供的 WIX_IS_NETFRAMEWORK_48_OR_LATER_INSTALLED：该属性名在本版
+         Util 扩展中查不到，而条件里引用未定义属性只会静默为假——那会让所有安装都被
+         拦住，属于最坏的一类错误。这里直接读官方文档给的 Release DWORD，
+         528040 是 .NET 4.8 的下限。该键在 64/32 位视图中是共享的（本机实测两边
+         同为 533325），因此不受注册表重定向影响。 -->
+    <Property Id="NETFX48_RELEASE" Secure="yes">
+      <RegistrySearch Root="HKLM"
+                      Key="SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full"
+                      Name="Release"
+                      Type="raw" />
+    </Property>
+
+    <Launch Condition="NETFX48_RELEASE &gt;= &quot;#528040&quot;"
+            Message="本插件需要 .NET Framework 4.8 或更高版本。Windows 10 1903 及以上已内置。" />
+
+    <!-- PowerPoint 正持有加载项 DLL 时（升级场景）文件替换会失败。
+         CloseApplication 走 Restart Manager，只针对真正锁住待安装文件的进程，
+         因此全新安装时不会有任何提示。 -->
+    <util:CloseApplication Target="POWERPNT.EXE"
+                           CloseMessage="yes"
+                           RebootPrompt="no"
+                           Description="PPT Shortcut Master 需要替换 PowerPoint 正在使用的文件。请先保存并关闭 PowerPoint。" />
+
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="PPTShortcutMaster">
+        <Directory Id="DataFolder" Name="data" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="PPT Shortcut Master" Description="PowerPoint 自定义快捷键插件"
+             Level="1" AllowAbsent="no" ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentGroupRef Id="AddInComponents" />
+      <ComponentGroupRef Id="DataComponents" />
+      <ComponentGroupRef Id="RegistrationComponents" />
+    </Feature>
+
+  </Package>
+
+  <!-- ======================= 程序文件 ======================= -->
+  <Fragment>
+    <ComponentGroup Id="AddInComponents" Directory="INSTALLFOLDER">
+
+      <Component Id="AddInDll" Guid="B1A2C3D4-0001-4A1B-9C2D-3E4F5A6B7C01">
+        <File Id="AddInDllFile" Source="$(var.AddInDir)\PPTShortcutMaster.AddIn.dll" KeyPath="yes" />
+      </Component>
+
+      <Component Id="CoreDll" Guid="B1A2C3D4-0002-4A1B-9C2D-3E4F5A6B7C02">
+        <File Id="CoreDllFile" Source="$(var.AddInDir)\PPTShortcutMaster.Core.dll" KeyPath="yes" />
+      </Component>
+
+      <Component Id="OfficeDll" Guid="B1A2C3D4-0003-4A1B-9C2D-3E4F5A6B7C03">
+        <File Id="OfficeDllFile" Source="$(var.AddInDir)\PPTShortcutMaster.Office.dll" KeyPath="yes" />
+      </Component>
+
+      <!-- 命令扫描工具：与加载项共用同目录的 Core.dll -->
+      <Component Id="ScannerExe" Guid="B1A2C3D4-0004-4A1B-9C2D-3E4F5A6B7C04">
+        <File Id="ScannerExeFile" Source="$(var.ScannerDir)\PPTShortcutMaster.CommandScanner.exe" KeyPath="yes" />
+      </Component>
+
+      <Component Id="ReadmeTxt" Guid="B1A2C3D4-0006-4A1B-9C2D-3E4F5A6B7C06">
+        <File Id="ReadmeTxtFile" Source="$(var.InstallerDir)\README.txt" KeyPath="yes" />
+
+        <!-- 卸载时清掉目录。
+             WiX v5 把 <RemoveFolder> 编译进 RemoveFile 表（FileName 留空即表示「删目录」，
+             InstallMode=2 表示卸载时执行），由 RemoveFiles 动作处理。
+             两行都放在同一个组件里、且 data 在前：父目录非空时删不掉，若 INSTALLFOLDER
+             那行先执行就会残留一个空目录。行序按源文件顺序生成，实践中可靠，
+             但这不是规范的保证。RemoveFile 只删空目录，不会误删用户放进来的东西。 -->
+        <RemoveFolder Id="RemoveDataFolder" Directory="DataFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+
+    </ComponentGroup>
+
+    <ComponentGroup Id="DataComponents" Directory="DataFolder">
+      <Component Id="CatalogJson" Guid="B1A2C3D4-0005-4A1B-9C2D-3E4F5A6B7C05">
+        <File Id="CatalogJsonFile" Source="$(var.RepoRoot)\data\commands.json" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- ======================= COM 与加载项注册 ======================= -->
+  <Fragment>
+    <ComponentGroup Id="RegistrationComponents" Directory="INSTALLFOLDER">
+
+      <!-- ProgID -> CLSID -->
+      <Component Id="RegProgId" Guid="B1A2C3D4-0007-4A1B-9C2D-3E4F5A6B7C07">
+        <RegistryKey Root="HKLM" Key="Software\Classes\$(var.ProgId)">
+          <RegistryValue Type="string" Value="PPT Shortcut Master" KeyPath="yes" />
+          <RegistryKey Key="CLSID">
+            <RegistryValue Type="string" Value="$(var.ClassGuid)" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+
+      <!-- CLSID -> InprocServer32（mscoree.dll + .NET 程序集信息 + CodeBase）
+           一个组件只能有一个 key path，标两处会报 WIX0042；
+           而且 v4/v5 的 RegistryKey 元素根本没有 KeyPath 属性（报 WIX0004），
+           只能标在某个 RegistryValue 上。这里选 InprocServer32 的默认值。 -->
+      <Component Id="RegClsid" Guid="B1A2C3D4-0008-4A1B-9C2D-3E4F5A6B7C08">
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\$(var.ClassGuid)">
+          <RegistryValue Type="string" Value="PPT Shortcut Master" />
+          <RegistryKey Key="InprocServer32">
+            <RegistryValue Type="string" Value="[System64Folder]mscoree.dll" KeyPath="yes" />
+            <RegistryValue Type="string" Name="Assembly" Value="$(var.AssemblyFullName)" />
+            <RegistryValue Type="string" Name="Class" Value="$(var.ClassName)" />
+            <RegistryValue Type="string" Name="RuntimeVersion" Value="v4.0.30319" />
+            <RegistryValue Type="string" Name="CodeBase" Value="file:///[INSTALLFOLDER]PPTShortcutMaster.AddIn.dll" />
+            <RegistryValue Type="string" Name="ThreadingModel" Value="Both" />
+          </RegistryKey>
+          <!-- regasm 会额外打这个「.NET 类别」标记，用来标识托管 COM 类。
+               Office 加载不依赖它，但补上可以让本包与 regasm /codebase 的产物一致。
+               注意必须带一个空 RegistryValue：WiX 里没有任何值的 <RegistryKey> 只是
+               嵌套作用域元素，不会生成建键的 Registry 行。 -->
+          <RegistryKey Key="Implemented Categories\{62C8FE65-4EBB-45E7-B440-6E39B2CDBF29}">
+            <RegistryValue Type="string" Value="" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+
+      <!-- PowerPoint 加载项登记：LoadBehavior=3 表示随 PowerPoint 启动加载 -->
+      <Component Id="RegAddin" Guid="B1A2C3D4-0009-4A1B-9C2D-3E4F5A6B7C09">
+        <RegistryKey Root="HKLM" Key="Software\Microsoft\Office\PowerPoint\Addins\$(var.ProgId)">
+          <RegistryValue Type="string" Name="FriendlyName" Value="PPT Shortcut Master" KeyPath="yes" />
+          <RegistryValue Type="string" Name="Description"
+                         Value="为 PowerPoint 命令与排版操作自定义键盘快捷键。" />
+          <RegistryValue Type="integer" Name="LoadBehavior" Value="3" />
+        </RegistryKey>
+      </Component>
+
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>

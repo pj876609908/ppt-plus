@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>PPTShortcutMaster.Office</AssemblyName>
+    <RootNamespace>PPTShortcutMaster.Office</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Description>PowerPoint 互操作层：COM 上下文探测、ExecuteMso、排版命令实现、UI 线程调度。全部使用 dynamic 晚期绑定，不依赖 Office PIA。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PPTShortcutMaster.Core\PPTShortcutMaster.Core.csproj" />
+  </ItemGroup>
+
+</Project>

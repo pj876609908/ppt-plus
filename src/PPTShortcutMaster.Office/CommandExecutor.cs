@@ -41,6 +41,7 @@ namespace PPTShortcutMaster.Office
         private readonly CompositeCommandProvider _composite;
         private readonly QatCommandProvider _qat;
         private readonly ComAutomationProvider _com;
+        private readonly UiaCommandProvider _uia;
         private readonly SyntheticInputGuard _syntheticGuard = new SyntheticInputGuard();
         private readonly QatInputSimulator _qatSimulator;
 
@@ -71,12 +72,14 @@ namespace PPTShortcutMaster.Office
                 delegate { AppSettings s = CurrentSettings(); return s != null ? s.QatSimulationTimeoutMs : SyntheticInputGuard.DefaultTimeoutMs; },
                 delegate { AppSettings s = CurrentSettings(); return s == null || s.QatVerifyBeforeExecute; });
             _com = new ComAutomationProvider(session, _external);
+            _uia = new UiaCommandProvider(_external);
             _composite = new CompositeCommandProvider(registry, subId => ExecuteByIdToCore(subId, CommandContext.Unknown));
 
             _providers.Register(_internal);
             _providers.Register(_office);
             _providers.Register(_qat);
             _providers.Register(_com);
+            _providers.Register(_uia);
             _providers.Register(_composite);
 
             if (settingsProvider != null && settingsProvider() != null)
@@ -87,6 +90,7 @@ namespace PPTShortcutMaster.Office
         public InternalCommandProvider InternalProvider { get { return _internal; } }
         public QatCommandProvider QatProvider { get { return _qat; } }
         public ComAutomationProvider ComProvider { get { return _com; } }
+        public UiaCommandProvider UiaProvider { get { return _uia; } }
         public SyntheticInputGuard SyntheticGuard { get { return _syntheticGuard; } }
         public QatInputSimulator QatSimulator { get { return _qatSimulator; } }
         public Layout.LayoutEngine Layout { get { return _internal.Layout; } }
@@ -127,6 +131,7 @@ namespace PPTShortcutMaster.Office
                         break;
                     case ExecutionType.Qat:
                     case ExecutionType.Com:
+                    case ExecutionType.Uia:
                         // 外部命令由 external-commands.json 提供；没有配置时才视为缺失。
                         if (_external.Count > 0 && !_external.Contains(c.Id)) missing.Add(c.Id);
                         break;

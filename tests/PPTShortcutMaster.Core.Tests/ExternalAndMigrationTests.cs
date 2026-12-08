@@ -112,6 +112,59 @@ namespace PPTShortcutMaster.Tests
         }
 
         [Fact]
+        public void UiaCommand_RoundTripsAndDoesNotDuplicateSameButton()
+        {
+            ExternalCommandStore store = new ExternalCommandStore(_file);
+            store.Load();
+
+            UiaCommandConfig first = store.UpsertUia(new UiaCommandConfig
+            {
+                DisplayName = "iSlide / 对象显隐",
+                TabName = "iSlide",
+                ButtonName = "对象显隐",
+                AutomationId = string.Empty,
+                Enabled = true
+            });
+            Assert.False(string.IsNullOrWhiteSpace(first.CommandId));
+            Assert.Equal(ExecutionType.Uia, first.ToCommandDefinition().ExecutionType);
+            Assert.Equal(CommandProviders.Uia, first.ToCommandDefinition().ProviderId);
+            Assert.Equal(CommandCategories.ThirdPartyUia, first.ToCommandDefinition().Category);
+
+            // 同一选项卡 + 同名按钮：应更新而不是新增
+            store.UpsertUia(new UiaCommandConfig
+            {
+                CommandId = null,
+                DisplayName = "iSlide / 对象显隐（改名）",
+                TabName = "iSlide",
+                ButtonName = "对象显隐",
+                Enabled = true
+            });
+            Assert.Single(store.UiaCommands);
+
+            store.Save(0);
+            ExternalCommandStore back = new ExternalCommandStore(_file);
+            back.Load();
+            Assert.Single(back.UiaCommands);
+            Assert.Equal("iSlide", back.UiaCommands[0].TabName);
+            Assert.Equal("对象显隐", back.UiaCommands[0].ButtonName);
+        }
+
+        [Fact]
+        public void UiaCommand_Validation_RejectsEmptyTabOrButton()
+        {
+            UiaCommandConfig c = new UiaCommandConfig { ButtonName = "按钮" };
+            string reason;
+            Assert.False(c.Validate(out reason));
+            Assert.Contains("选项卡", reason);
+
+            c.TabName = "iSlide";
+            c.ButtonName = string.Empty;
+            c.AutomationId = string.Empty;
+            Assert.False(c.Validate(out reason));
+            Assert.Contains("按钮名称", reason);
+        }
+
+        [Fact]
         public void DuplicateIds_AreRejectedOnLoad()
         {
             File.WriteAllText(_file,

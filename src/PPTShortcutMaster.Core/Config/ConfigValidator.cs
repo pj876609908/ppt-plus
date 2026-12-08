@@ -128,6 +128,14 @@ namespace PPTShortcutMaster.Core.Config
                     report.Errors.Add("COM 命令 " + c.CommandId + "：" + reason);
             }
 
+            foreach (UiaCommandConfig c in external.UiaCommands)
+            {
+                if (!ids.Add(c.CommandId)) report.Errors.Add("外部命令 ID 重复：" + c.CommandId);
+                string reason;
+                if (!c.Validate(out reason))
+                    report.Errors.Add("功能区按钮 " + c.CommandId + "：" + reason);
+            }
+
             foreach (UserCompositeCommandConfig c in external.UserCommands)
             {
                 if (!ids.Add(c.CommandId)) report.Errors.Add("外部命令 ID 重复：" + c.CommandId);

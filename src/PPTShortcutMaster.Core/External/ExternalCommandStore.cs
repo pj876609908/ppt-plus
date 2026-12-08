@@ -26,6 +26,7 @@ namespace PPTShortcutMaster.Core.External
         private readonly List<QatCommandConfig> _qat = new List<QatCommandConfig>();
         private readonly List<ComCommandConfig> _com = new List<ComCommandConfig>();
         private readonly List<UserCompositeCommandConfig> _user = new List<UserCompositeCommandConfig>();
+        private readonly List<UiaCommandConfig> _uia = new List<UiaCommandConfig>();
 
         /// <summary>非致命问题（文件损坏、重复 ID），由 ApplicationCore 写入日志。</summary>
         public event EventHandler<ConfigWarningEventArgs> Warning;
@@ -48,8 +49,9 @@ namespace PPTShortcutMaster.Core.External
         public IReadOnlyList<QatCommandConfig> QatCommands { get { return _qat; } }
         public IReadOnlyList<ComCommandConfig> ComCommands { get { return _com; } }
         public IReadOnlyList<UserCompositeCommandConfig> UserCommands { get { return _user; } }
+        public IReadOnlyList<UiaCommandConfig> UiaCommands { get { return _uia; } }
 
-        public int Count { get { return _qat.Count + _com.Count + _user.Count; } }
+        public int Count { get { return _qat.Count + _com.Count + _user.Count + _uia.Count; } }
 
         private void RaiseWarning(string file, string message, Exception ex)
         {
@@ -66,6 +68,7 @@ namespace PPTShortcutMaster.Core.External
             _qat.Clear();
             _com.Clear();
             _user.Clear();
+            _uia.Clear();
             LoadedSchemaVersion = CurrentSchemaVersion;
 
             string text = ConfigStore.ReadTextOrNull(FilePath);
@@ -98,12 +101,14 @@ namespace PPTShortcutMaster.Core.External
             LoadArray(o.GetArray("qat"), delegate(JsonObject item) { return QatCommandConfig.FromJson(item); }, _qat);
             LoadArray(o.GetArray("com"), delegate(JsonObject item) { return ComCommandConfig.FromJson(item); }, _com);
             LoadArray(o.GetArray("userCommands"), delegate(JsonObject item) { return UserCompositeCommandConfig.FromJson(item); }, _user);
+            LoadArray(o.GetArray("uia"), delegate(JsonObject item) { return UiaCommandConfig.FromJson(item); }, _uia);
 
             // 跨类型重复 ID：保留先出现的，后面的跳过并在日志里点名
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             RemoveDuplicates(_qat, seen, "QAT");
             RemoveDuplicates(_com, seen, "COM");
             RemoveDuplicates(_user, seen, "自定义组合");
+            RemoveDuplicates(_uia, seen, "功能区按钮");
         }
 
         private void LoadArray<T>(JsonArray arr, Func<JsonObject, T> factory, List<T> target)
@@ -145,6 +150,8 @@ namespace PPTShortcutMaster.Core.External
             if (com != null) return com.CommandId;
             UserCompositeCommandConfig user = item as UserCompositeCommandConfig;
             if (user != null) return user.CommandId;
+            UiaCommandConfig uia = item as UiaCommandConfig;
+            if (uia != null) return uia.CommandId;
             return null;
         }
 
@@ -167,6 +174,10 @@ namespace PPTShortcutMaster.Core.External
             JsonArray user = new JsonArray();
             foreach (UserCompositeCommandConfig c in _user) user.Add(c.ToJson());
             o.Set("userCommands", user);
+
+            JsonArray uia = new JsonArray();
+            foreach (UiaCommandConfig c in _uia) uia.Add(c.ToJson());
+            o.Set("uia", uia);
 
             string json = JsonWriter.Write(o, true);
             JsonValue reparsed;
@@ -201,18 +212,38 @@ namespace PPTShortcutMaster.Core.External
             return null;
         }
 
-        public bool Contains(string commandId)
+        public UiaCommandConfig FindUia(string commandId)
         {
-            return FindQat(commandId) != null || FindCom(commandId) != null || FindUser(commandId) != null;
+            foreach (UiaCommandConfig c in _uia)
+                if (string.Equals(c.CommandId, commandId, StringComparison.OrdinalIgnoreCase)) return c;
+            return null;
         }
 
-        /// <summary>把三类外部命令转换为统一的命令定义。</summary>
+        /// <summary>按「选项卡 + 按钮名 + AutomationId」查重，供扫描功能避免重复添加。</summary>
+        public UiaCommandConfig FindUiaByKey(string tabName, string buttonName, string automationId)
+        {
+            string key = (tabName ?? string.Empty).Trim() + "|" +
+                         (buttonName ?? string.Empty).Trim() + "|" +
+                         (automationId ?? string.Empty).Trim();
+            foreach (UiaCommandConfig c in _uia)
+                if (string.Equals(c.BuildKey(), key, StringComparison.OrdinalIgnoreCase)) return c;
+            return null;
+        }
+
+        public bool Contains(string commandId)
+        {
+            return FindQat(commandId) != null || FindCom(commandId) != null ||
+                   FindUser(commandId) != null || FindUia(commandId) != null;
+        }
+
+        /// <summary>把四类外部命令转换为统一的命令定义。</summary>
         public List<CommandDefinition> ToCommandDefinitions()
         {
             List<CommandDefinition> result = new List<CommandDefinition>();
             foreach (QatCommandConfig c in _qat) result.Add(c.ToCommandDefinition());
             foreach (ComCommandConfig c in _com) result.Add(c.ToCommandDefinition());
             foreach (UserCompositeCommandConfig c in _user) result.Add(c.ToCommandDefinition());
+            foreach (UiaCommandConfig c in _uia) result.Add(c.ToCommandDefinition());
             return result;
         }
 
@@ -325,6 +356,42 @@ namespace PPTShortcutMaster.Core.External
             return existing;
         }
 
+        /// <summary>
+        /// 新增或更新功能区按钮配置。扫描器按「选项卡 + 按钮名」查重；
+        /// commandId 为空时自动生成，已有同键条目则更新而不是重复添加。
+        /// </summary>
+        public UiaCommandConfig UpsertUia(UiaCommandConfig config)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            UiaCommandConfig existing = FindUia(config.CommandId);
+            if (existing == null && !string.IsNullOrWhiteSpace(config.TabName) &&
+                !string.IsNullOrWhiteSpace(config.ButtonName))
+            {
+                existing = FindUiaByKey(config.TabName, config.ButtonName, config.AutomationId);
+            }
+
+            if (existing == null)
+            {
+                if (string.IsNullOrWhiteSpace(config.CommandId))
+                    config.CommandId = GenerateCommandId("uia", config.TabName + "-" + config.ButtonName);
+                else if (Contains(config.CommandId))
+                    config.CommandId = GenerateCommandId("uia", config.TabName + "-" + config.ButtonName);
+                RemoveAny(config.CommandId);
+                _uia.Add(config);
+                return config;
+            }
+
+            existing.DisplayName = config.DisplayName;
+            existing.TabName = config.TabName;
+            existing.ButtonName = config.ButtonName;
+            existing.AutomationId = config.AutomationId;
+            existing.Notes = config.Notes;
+            existing.Enabled = config.Enabled;
+            existing.LastVerifiedUtc = config.LastVerifiedUtc ?? existing.LastVerifiedUtc;
+            existing.LastValidationMessage = config.LastValidationMessage ?? existing.LastValidationMessage;
+            return existing;
+        }
+
         public bool Remove(string commandId)
         {
             for (int i = 0; i < _qat.Count; i++)
@@ -333,6 +400,8 @@ namespace PPTShortcutMaster.Core.External
                 if (string.Equals(_com[i].CommandId, commandId, StringComparison.OrdinalIgnoreCase)) { _com.RemoveAt(i); return true; }
             for (int i = 0; i < _user.Count; i++)
                 if (string.Equals(_user[i].CommandId, commandId, StringComparison.OrdinalIgnoreCase)) { _user.RemoveAt(i); return true; }
+            for (int i = 0; i < _uia.Count; i++)
+                if (string.Equals(_uia[i].CommandId, commandId, StringComparison.OrdinalIgnoreCase)) { _uia.RemoveAt(i); return true; }
             return false;
         }
 
@@ -345,12 +414,15 @@ namespace PPTShortcutMaster.Core.External
                 if (string.Equals(_com[i].CommandId, commandId, StringComparison.OrdinalIgnoreCase)) { _com.RemoveAt(i); break; }
             for (int i = 0; i < _user.Count; i++)
                 if (string.Equals(_user[i].CommandId, commandId, StringComparison.OrdinalIgnoreCase)) { _user.RemoveAt(i); break; }
+            for (int i = 0; i < _uia.Count; i++)
+                if (string.Equals(_uia[i].CommandId, commandId, StringComparison.OrdinalIgnoreCase)) { _uia.RemoveAt(i); break; }
         }
 
         public string DescribeCounts()
         {
             return string.Format(CultureInfo.InvariantCulture,
-                "外部命令：QAT {0} 条、COM {1} 条、自定义组合 {2} 条", _qat.Count, _com.Count, _user.Count);
+                "外部命令：QAT {0} 条、COM {1} 条、功能区按钮 {2} 条、自定义组合 {3} 条",
+                _qat.Count, _com.Count, _uia.Count, _user.Count);
         }
 
         /// <summary>供界面显示的一行摘要。</summary>

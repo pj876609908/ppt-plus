@@ -326,4 +326,123 @@ namespace PPTShortcutMaster.Core.External
             return c;
         }
     }
+
+    /// <summary>
+    /// 第三方功能区按钮配置（2.0.1 新增）。
+    ///
+    /// 为什么需要它：第三方 Ribbon 的 <c>onAction</c> 是插件私有回调，Office 没有公开接口
+    /// 能按命令 ID 调用它；QAT 方式又要求用户先把按钮加进 QAT 并知道 KeyTip。
+    /// UI Automation 可以直接在当前功能区里找到按钮并点击，因此用「选项卡名 + 按钮名」
+    /// 定位，就能覆盖绝大多数本机已安装插件的按钮。
+    /// </summary>
+    public sealed class UiaCommandConfig
+    {
+        public UiaCommandConfig()
+        {
+            Enabled = true;
+            Notes = string.Empty;
+            TabName = string.Empty;
+            ButtonName = string.Empty;
+            AutomationId = string.Empty;
+        }
+
+        public string CommandId { get; set; }
+        public string DisplayName { get; set; }
+        /// <summary>功能区选项卡名称，例如 "iSlide"、"LvyhTools(200523)"。</summary>
+        public string TabName { get; set; }
+        /// <summary>按钮的 UIA Name（已去掉 Office 插入的零宽字符）。</summary>
+        public string ButtonName { get; set; }
+        /// <summary>可选：UIA AutomationId。为空时按 ButtonName 匹配。</summary>
+        public string AutomationId { get; set; }
+        public string Notes { get; set; }
+        public bool Enabled { get; set; }
+        public string LastVerifiedUtc { get; set; }
+        public string LastValidationMessage { get; set; }
+
+        /// <summary>去重键：同一选项卡下同名按钮视为同一条命令。</summary>
+        public string BuildKey()
+        {
+            return (TabName ?? string.Empty).Trim() + "|" +
+                   (ButtonName ?? string.Empty).Trim() + "|" +
+                   (AutomationId ?? string.Empty).Trim();
+        }
+
+        public string BuildExternalId()
+        {
+            return (TabName ?? string.Empty).Trim() + "/" + (ButtonName ?? string.Empty).Trim();
+        }
+
+        public bool Validate(out string reason)
+        {
+            reason = null;
+            if (string.IsNullOrWhiteSpace(TabName))
+            {
+                reason = "选项卡名称不能为空。";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(ButtonName) && string.IsNullOrWhiteSpace(AutomationId))
+            {
+                reason = "按钮名称与 AutomationId 不能同时为空。";
+                return false;
+            }
+            return true;
+        }
+
+        public CommandDefinition ToCommandDefinition()
+        {
+            CommandDefinition c = new CommandDefinition(CommandId);
+            c.Name = string.IsNullOrWhiteSpace(DisplayName)
+                ? BuildExternalId()
+                : DisplayName;
+            c.NameEn = string.Empty;
+            c.Category = CommandCategories.ThirdPartyUia;
+            c.ExecutionType = ExecutionType.Uia;
+            c.Source = CommandSource.ThirdParty;
+            c.ProviderId = CommandProviders.Uia;
+            c.ExternalId = BuildExternalId();
+            c.Availability = Availability.Conditional;
+            c.AllowedContexts = ContextMask.Any;
+            c.Description = string.IsNullOrWhiteSpace(Notes)
+                ? "通过 UI Automation 点击功能区「" + TabName + "」选项卡中的「" + ButtonName + "」按钮。"
+                : Notes;
+            c.Keywords = "第三方 功能区 UIA 按钮 " + (TabName ?? string.Empty) + " " + (ButtonName ?? string.Empty);
+            c.IsEnabled = Enabled;
+            c.VerifiedOnDate = LastVerifiedUtc;
+            c.FailureReason = LastValidationMessage;
+            return c;
+        }
+
+        public JsonObject ToJson()
+        {
+            JsonObject o = new JsonObject();
+            o.Set("commandId", CommandId);
+            o.Set("displayName", DisplayName);
+            o.Set("tabName", TabName);
+            o.Set("buttonName", ButtonName);
+            if (!string.IsNullOrEmpty(AutomationId)) o.Set("automationId", AutomationId);
+            if (!string.IsNullOrEmpty(Notes)) o.Set("notes", Notes);
+            o.Set("enabled", Enabled);
+            if (!string.IsNullOrEmpty(LastVerifiedUtc)) o.Set("lastVerifiedUtc", LastVerifiedUtc);
+            if (!string.IsNullOrEmpty(LastValidationMessage)) o.Set("lastValidationMessage", LastValidationMessage);
+            return o;
+        }
+
+        public static UiaCommandConfig FromJson(JsonObject o)
+        {
+            if (o == null) return null;
+            string id = o.GetString("commandId", null);
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            UiaCommandConfig c = new UiaCommandConfig();
+            c.CommandId = id;
+            c.DisplayName = o.GetString("displayName", id);
+            c.TabName = o.GetString("tabName", string.Empty);
+            c.ButtonName = o.GetString("buttonName", string.Empty);
+            c.AutomationId = o.GetString("automationId", string.Empty);
+            c.Notes = o.GetString("notes", string.Empty);
+            c.Enabled = o.GetBool("enabled", true);
+            c.LastVerifiedUtc = o.GetString("lastVerifiedUtc", null);
+            c.LastValidationMessage = o.GetString("lastValidationMessage", null);
+            return c;
+        }
+    }
 }

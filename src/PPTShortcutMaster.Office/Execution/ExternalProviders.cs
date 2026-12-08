@@ -216,4 +216,63 @@ namespace PPTShortcutMaster.Office.Execution
                 "已调用 " + config.ProgId + "." + config.MethodName + "（" + how + "）" + returnText + "。");
         }
     }
+
+    /// <summary>
+    /// 第三方功能区按钮 Provider（2.0.1）。通过 UI Automation 选中选项卡并 Invoke 按钮，
+    /// 等价于用户用鼠标点一下；不需要按钮在 QAT 中，也不需要插件公开 COM 对象。
+    /// </summary>
+    public sealed class UiaCommandProvider : ICommandProvider
+    {
+        private readonly ExternalCommandStore _store;
+
+        public UiaCommandProvider(ExternalCommandStore store)
+        {
+            _store = store;
+        }
+
+        public string ProviderId { get { return CommandProviders.Uia; } }
+        public string DisplayName { get { return "第三方功能区按钮"; } }
+
+        public bool CanHandle(CommandDefinition command)
+        {
+            if (command == null) return false;
+            if (string.Equals(command.ProviderId, ProviderId, StringComparison.OrdinalIgnoreCase)) return true;
+            return command.ExecutionType == ExecutionType.Uia;
+        }
+
+        public CommandValidationResult Validate(CommandDefinition command, CommandContext context)
+        {
+            if (command == null) return CommandValidationResult.Invalid("命令为空。");
+            if (_store == null) return CommandValidationResult.Invalid("外部命令库未加载。");
+
+            UiaCommandConfig config = _store.FindUia(command.Id);
+            if (config == null)
+                return CommandValidationResult.Invalid(
+                    "命令管理器里找不到该功能区按钮的配置。它可能已被删除，请重新扫描。");
+
+            string reason;
+            if (!config.Validate(out reason)) return CommandValidationResult.Invalid(reason);
+            if (!config.Enabled) return CommandValidationResult.Invalid("该功能区按钮命令已被禁用。");
+
+            // 按钮是否存在/可用要在执行时判断：验证阶段切换选项卡会改变用户界面，
+            // 且部分按钮只在特定上下文出现（例如“组合”需要先选中多个对象）。
+            return CommandValidationResult.Valid();
+        }
+
+        public CommandExecutionResult Execute(CommandDefinition command, CommandContext context)
+        {
+            if (command == null) return CommandExecutionResult.Fail("(null)", ProviderId, "命令为空。");
+            UiaCommandConfig config = _store != null ? _store.FindUia(command.Id) : null;
+            if (config == null)
+                return CommandExecutionResult.Fail(command.Id, ProviderId,
+                    "找不到功能区按钮配置（可能已被删除）。");
+
+            string error;
+            if (!UiaRibbonAutomation.TryInvoke(config.TabName, config.ButtonName, config.AutomationId, out error))
+                return CommandExecutionResult.Fail(command.Id, ProviderId, error);
+
+            return CommandExecutionResult.Ok(command.Id, ProviderId,
+                "已通过 UI Automation 点击「" + config.TabName + " / " + config.ButtonName + "」。");
+        }
+    }
 }

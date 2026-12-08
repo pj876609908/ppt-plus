@@ -128,6 +128,23 @@ namespace PPTShortcutMaster.Tests
             CommandDefinition composite = new CommandDefinition("e");
             composite.ExecutionType = ExecutionType.Composite;
             Assert.Equal(CommandProviders.Composite, composite.EffectiveProviderId);
+
+            CommandDefinition uia = new CommandDefinition("f");
+            uia.ExecutionType = ExecutionType.Uia;
+            Assert.Equal(CommandProviders.Uia, uia.EffectiveProviderId);
+        }
+
+        [Fact]
+        public void UiaCommand_IsHandledByUiaProvider()
+        {
+            CommandDefinition uia = Command("uia", CommandProviders.Uia);
+            uia.ExecutionType = ExecutionType.Uia;
+
+            ProviderRegistry providers = new ProviderRegistry();
+            providers.Register(new InternalCommandProvider(null));
+            providers.Register(new UiaCommandProvider(null));
+
+            Assert.IsType<UiaCommandProvider>(providers.Resolve(uia));
         }
 
         [Fact]

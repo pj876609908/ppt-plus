@@ -407,6 +407,32 @@ namespace PPTShortcutMaster.Core
             return saved;
         }
 
+        public UiaCommandConfig SaveUiaCommand(UiaCommandConfig config)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            UiaCommandConfig saved = _external.UpsertUia(config);
+            SaveExternalAndReload();
+            return saved;
+        }
+
+        /// <summary>
+        /// 批量保存扫描到的功能区按钮。只落盘/重建命令库一次，
+        /// 避免扫描 50 个按钮时触发 50 次配置重载。
+        /// </summary>
+        public int SaveUiaCommands(IEnumerable<UiaCommandConfig> configs)
+        {
+            if (configs == null) return 0;
+            int count = 0;
+            foreach (UiaCommandConfig config in configs)
+            {
+                if (config == null) continue;
+                _external.UpsertUia(config);
+                count++;
+            }
+            if (count > 0) SaveExternalAndReload();
+            return count;
+        }
+
         public bool RemoveExternalCommand(string commandId)
         {
             if (string.IsNullOrWhiteSpace(commandId)) return false;

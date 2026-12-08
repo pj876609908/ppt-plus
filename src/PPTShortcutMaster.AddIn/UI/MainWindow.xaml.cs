@@ -17,6 +17,7 @@ using PPTShortcutMaster.Core.Keyboard;
 using PPTShortcutMaster.Core.Logging;
 using PPTShortcutMaster.Core.Shortcuts;
 using PPTShortcutMaster.Office;
+using PPTShortcutMaster.Office.External;
 
 namespace PPTShortcutMaster.AddIn.UI
 {
@@ -561,7 +562,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 row.CommandId = c.Id;
                 row.Kind = k;
                 row.DisplayName = c.Name;
-                row.KindText = k == "qat" ? "QAT" : (k == "com" ? "COM" : "自定义组合");
+                row.KindText = k == "qat" ? "QAT" : (k == "com" ? "COM" : (k == "uia" ? "UIA 按钮" : "自定义组合"));
                 row.ExternalText = DescribeExternal(c, k);
                 ShortcutBinding b = FindBinding(c.Id);
                 row.KeyText = b != null ? b.Key : "未绑定";
@@ -585,7 +586,11 @@ namespace PPTShortcutMaster.AddIn.UI
         {
             if (c == null) return null;
             if (c.Source == CommandSource.ThirdParty)
-                return c.EffectiveProviderId == CommandProviders.Qat ? "qat" : "com";
+            {
+                if (c.EffectiveProviderId == CommandProviders.Qat) return "qat";
+                if (c.EffectiveProviderId == CommandProviders.Uia) return "uia";
+                return "com";
+            }
             if (c.Source == CommandSource.UserDefined && c.ExecutionType == ExecutionType.Composite) return "user";
             return null;
         }
@@ -605,6 +610,11 @@ namespace PPTShortcutMaster.AddIn.UI
                 ComCommandConfig cfg = _core.External.FindCom(c.Id);
                 return cfg != null ? cfg.ProgId + "." + cfg.MethodName : (c.ExternalId ?? "—");
             }
+            if (kind == "uia")
+            {
+                UiaCommandConfig cfg = _core.External.FindUia(c.Id);
+                return cfg != null ? cfg.TabName + " / " + cfg.ButtonName : (c.ExternalId ?? "—");
+            }
             UserCompositeCommandConfig user = _core.External.FindUser(c.Id);
             return user != null ? string.Join(" → ", user.Steps.ToArray()) : "—";
         }
@@ -621,6 +631,12 @@ namespace PPTShortcutMaster.AddIn.UI
             {
                 ComCommandConfig cfg = _core.External.FindCom(c.Id);
                 if (cfg != null) message = cfg.LastValidationMessage;
+            }
+            else if (kind == "uia")
+            {
+                UiaCommandConfig cfg = _core.External.FindUia(c.Id);
+                if (cfg != null) message = cfg.LastValidationMessage;
+                if (string.IsNullOrEmpty(message)) return "执行时定位按钮";
             }
             if (!string.IsNullOrEmpty(message)) return message;
             return c.Source == CommandSource.ThirdParty ? "尚未验证（请点验证/测试执行）" : "组合命令";
@@ -684,10 +700,89 @@ namespace PPTShortcutMaster.AddIn.UI
             OpenExternalDialog(ExternalCommandKind.UserComposite, null);
         }
 
+        /// <summary>
+        /// 扫描当前功能区选项卡：把可见按钮变成 UIA 命令。
+        /// 用户先在 PowerPoint 里切到目标插件选项卡（iSlide / LvyhTools 等），再点这里。
+        /// </summary>
+        private void BtnScanUia_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_dispatcher != null && _dispatcher.Session != null && !_dispatcher.Session.IsConnected)
+                {
+                    Error("PowerPoint 会话不可用，无法扫描功能区。");
+                    return;
+                }
+
+                UiaScanResult scan = UiaRibbonAutomation.ScanCurrentTab();
+                if (!scan.Success)
+                {
+                    Error("扫描当前选项卡失败：" + (scan.Error ?? "未知原因"));
+                    return;
+                }
+
+                if (string.Equals(scan.TabName, "快捷键", StringComparison.OrdinalIgnoreCase))
+                {
+                    Info("请先在 PowerPoint 功能区切换到第三方插件选项卡（例如 iSlide / LvyhTools），再点「扫描当前选项卡」。");
+                    return;
+                }
+
+                int added = 0;
+                List<UiaCommandConfig> batch = new List<UiaCommandConfig>();
+                foreach (UiaButtonInfo button in scan.Buttons)
+                {
+                    if (string.IsNullOrWhiteSpace(button.Name)) continue;
+                    if (_core.External.FindUiaByKey(scan.TabName, button.Name, button.AutomationId) != null)
+                        continue;
+
+                    UiaCommandConfig cfg = new UiaCommandConfig();
+                    cfg.DisplayName = scan.TabName + " / " + button.Name;
+                    cfg.TabName = scan.TabName;
+                    cfg.ButtonName = button.Name;
+                    cfg.AutomationId = button.AutomationId;
+                    cfg.Notes = string.IsNullOrWhiteSpace(button.HelpText)
+                        ? "扫描自功能区「" + scan.TabName + "」选项卡。"
+                        : button.HelpText;
+                    cfg.Enabled = true;
+                    batch.Add(cfg);
+                }
+
+                if (batch.Count > 0) added = _core.SaveUiaCommands(batch);
+
+                LoadCategories();
+                RefreshCommandList();
+                RefreshExternalCommands();
+                RefreshCheatsheet();
+                UpdateStatus();
+
+                string message = "扫描「" + scan.TabName + "」选项卡：可见按钮 " + scan.Buttons.Count +
+                                 " 个，新增 UIA 命令 " + added + " 条。";
+                if (scan.Buttons.Count == 0)
+                    message += " 请确认功能区已展开，并且当前选项卡里有按钮。";
+                Info(message);
+                LogService.Instance.Info(LogSource, message);
+            }
+            catch (Exception ex)
+            {
+                LogService.Instance.Error(LogSource, "扫描功能区按钮失败", ex);
+                Error("扫描当前选项卡失败：" + ex.Message);
+            }
+        }
+
         private void BtnEditExternal_Click(object sender, RoutedEventArgs e)
         {
             ExternalCommandRow row = SelectedExternalRow();
             if (row == null) { Info("请先选择一条外部命令。"); return; }
+            if (row.Kind == "uia")
+            {
+                Info("UIA 命令由「扫描当前选项卡」生成。按钮名变化时删除后重新扫描即可。");
+                MessageBox.Show(this,
+                    "UIA 命令记录的是「选项卡 + 按钮名」。\n\n" +
+                    "如果插件升级后按钮改名，或者你想切换到另一个按钮，" +
+                    "请在功能区切到目标选项卡后点「扫描当前选项卡」，再删除旧条目。",
+                    "功能区按钮 (UIA)", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             ExternalCommandKind kind = row.Kind == "qat" ? ExternalCommandKind.Qat
                 : (row.Kind == "com" ? ExternalCommandKind.Com : ExternalCommandKind.UserComposite);
             OpenExternalDialog(kind, row.CommandId);
@@ -806,6 +901,13 @@ namespace PPTShortcutMaster.AddIn.UI
                     if (cfg == null) return;
                     cfg.Enabled = !cfg.Enabled;
                     _core.SaveComCommand(cfg);
+                }
+                else if (row.Kind == "uia")
+                {
+                    UiaCommandConfig cfg = _core.External.FindUia(row.CommandId);
+                    if (cfg == null) return;
+                    cfg.Enabled = !cfg.Enabled;
+                    _core.SaveUiaCommand(cfg);
                 }
                 else
                 {

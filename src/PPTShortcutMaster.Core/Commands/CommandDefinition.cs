@@ -20,7 +20,9 @@ namespace PPTShortcutMaster.Core.Commands
         /// <summary>第三方插件按钮：通过快速访问工具栏（QAT）模拟 KeyTip 执行。</summary>
         Qat = 4,
         /// <summary>第三方插件公开的 COM Automation Object。</summary>
-        Com = 5
+        Com = 5,
+        /// <summary>第三方功能区按钮：通过 UI Automation 按“选项卡 + 按钮名”点击。</summary>
+        Uia = 6
     }
 
     /// <summary>
@@ -49,6 +51,8 @@ namespace PPTShortcutMaster.Core.Commands
         public const string Internal = "internal";
         public const string Qat = "qat";
         public const string Com = "com";
+        /// <summary>功能区按钮（UI Automation）。用于没有公开 COM 对象、按钮也不在 QAT 的第三方插件。</summary>
+        public const string Uia = "uia";
         /// <summary>组合命令的 Provider。必须与 Internal 分开：否则注册时后注册的
         /// Composite Provider 会覆盖 Internal Provider，导致普通内置命令找不到执行器。</summary>
         public const string Composite = "composite";
@@ -61,6 +65,7 @@ namespace PPTShortcutMaster.Core.Commands
                 case Internal: return "插件内置功能";
                 case Qat: return "第三方 QAT 按钮";
                 case Com: return "第三方 COM 自动化";
+                case Uia: return "第三方功能区按钮";
                 case Composite: return "组合命令";
                 default: return string.IsNullOrEmpty(providerId) ? "未指定" : providerId;
             }
@@ -74,6 +79,7 @@ namespace PPTShortcutMaster.Core.Commands
                 case ExecutionType.Mso: return Office;
                 case ExecutionType.Qat: return Qat;
                 case ExecutionType.Com: return Com;
+                case ExecutionType.Uia: return Uia;
                 case ExecutionType.Composite: return Composite;
                 default: return Internal;
             }
@@ -121,6 +127,8 @@ namespace PPTShortcutMaster.Core.Commands
         public const string ThirdPartyQat = "ThirdPartyQat";
         /// <summary>第三方 COM 自动化。</summary>
         public const string ThirdPartyCom = "ThirdPartyCom";
+        /// <summary>第三方功能区按钮（UIA）。</summary>
+        public const string ThirdPartyUia = "ThirdPartyUia";
 
         /// <summary>分类 ID -> 中文名，用于界面左侧导航。顺序即界面显示顺序。</summary>
         public static readonly KeyValuePair<string, string>[] DisplayNames =
@@ -147,6 +155,7 @@ namespace PPTShortcutMaster.Core.Commands
             new KeyValuePair<string, string>(Edit, "编辑"),
             new KeyValuePair<string, string>(ThirdPartyQat, "第三方 QAT 按钮"),
             new KeyValuePair<string, string>(ThirdPartyCom, "第三方 COM 自动化"),
+            new KeyValuePair<string, string>(ThirdPartyUia, "第三方功能区按钮（UIA）"),
             new KeyValuePair<string, string>(Custom, "自定义命令")
         };
 
@@ -161,7 +170,11 @@ namespace PPTShortcutMaster.Core.Commands
         public static string ForSource(CommandSource source, ExecutionType type)
         {
             if (source == CommandSource.ThirdParty)
-                return type == ExecutionType.Com ? ThirdPartyCom : ThirdPartyQat;
+            {
+                if (type == ExecutionType.Com) return ThirdPartyCom;
+                if (type == ExecutionType.Uia) return ThirdPartyUia;
+                return ThirdPartyQat;
+            }
             if (source == CommandSource.UserDefined) return Custom;
             if (source == CommandSource.Office) return Custom;
             return Custom;
@@ -383,7 +396,8 @@ namespace PPTShortcutMaster.Core.Commands
         private static CommandSource InferSource(ExecutionType type)
         {
             if (type == ExecutionType.Mso) return CommandSource.Office;
-            if (type == ExecutionType.Qat || type == ExecutionType.Com) return CommandSource.ThirdParty;
+            if (type == ExecutionType.Qat || type == ExecutionType.Com || type == ExecutionType.Uia)
+                return CommandSource.ThirdParty;
             return CommandSource.BuiltIn;
         }
     }

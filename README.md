@@ -5,29 +5,31 @@ Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组
 实现依据：[`ppt_shortcut_master.md`](ppt_shortcut_master.md)（1.x 产品规划与技术规格书）、[`PPTShortcutMaster_2.0_Architecture_Plan.md`](PPTShortcutMaster_2.0_Architecture_Plan.md)（2.0 架构升级方案）。
 2.0 升级说明与实现映射：[`docs/2.0_UPGRADE.md`](docs/2.0_UPGRADE.md)。
 2.0 冒烟 / 功能预览测试报告：[`docs/2.0_SMOKE_TEST.md`](docs/2.0_SMOKE_TEST.md)。
+第三方插件命令怎么读、怎么绑定：[`docs/THIRD_PARTY_COMMANDS.md`](docs/THIRD_PARTY_COMMANDS.md)。
 架构决策与偏离说明：[`docs/IMPLEMENTATION_NOTES.md`](docs/IMPLEMENTATION_NOTES.md)。
 
 ---
 
-## 2.0 升级（当前版本 2.0.0）
+## 2.0 升级（当前版本 2.0.1）
 
 2.0 把插件从「快捷键管理工具」升级为「统一命令管理平台」。原有 1.x 的三项目分层、命令库、快捷键方案与配置**全部保留**，在此基础上新增：
 
 | 能力 | 入口 / 实现 |
 | :--- | :--- |
 | 统一命令模型 | `CommandDefinition` 新增 `Source / ProviderId / ExternalId / IsEnabled / RequiresSelection / IsFavorite`，旧配置按 `executionType` 自动推导，绑定不变 |
-| Provider 执行体系 | `ICommandProvider` + `ProviderRegistry`；Office / Internal / Composite / QAT / COM 五个 Provider |
+| Provider 执行体系 | `ICommandProvider` + `ProviderRegistry`；Office / Internal / Composite / QAT / COM / UIA 六个 Provider |
 | PowerPoint 原生命令 | `OfficeCommandProvider`，仍走 `CommandBars.ExecuteMso` |
 | 插件内置功能 | `InternalCommandProvider`，复用原 `LayoutEngine` 与处理器表 |
 | 第三方 QAT 按钮 | `QatCommandProvider` + `QatInputSimulator` + `SyntheticInputGuard`，Alt + KeyTip 模拟输入、防递归、带超时 |
 | 第三方 COM 自动化 | `ComAutomationProvider` + `ComAddInDiscovery` + `ComAutomationInvoker`，优先 `COMAddIn.Object`，异常完全隔离 |
+| 第三方功能区按钮（UIA） | 命令管理器「扫描当前选项卡」→ `UiaCommandProvider` 通过 UI Automation 点击按钮；不需要按钮在 QAT，也不需要插件公开 COM 对象 |
 | 用户自定义组合 | 命令管理器里按行填写命令 ID，生成 `Composite` 命令 |
 | 冲突策略 | `ConflictPolicy`（PassThrough / Replace / Contextual）+ `ConflictManager` |
 | 命令管理器 | 功能区「命令管理器」或设置窗口「外部命令（2.0）」页：搜索、类型筛选、收藏、编辑、启用/禁用、验证、测试执行、删除、录入快捷键 |
 | 配置迁移 | `schemaVersion` 2；迁移前备份到 `Backup\migration\migration-时间戳\`，失败自动回滚；迁移后执行 JSON 完整性校验 |
 | 配置校验 | `ConfigValidator` 只报告不删除：无效快捷键、未知命令 ID、重复绑定、失效外部命令 |
 
-> **QAT 与 COM 的边界（如实说明）**：Office 没有公开枚举 QAT 按钮及 KeyTip 的 API，QAT 只能做 best-effort 标签校验；第三方插件不公开 `COMAddIn.Object` 时 COM 方式不可用，应改用 QAT。插件不猜测任何第三方私有接口。
+> **QAT / COM / UIA 的边界（如实说明）**：Office 没有公开枚举 QAT 按钮及 KeyTip 的 API，QAT 只能做 best-effort 标签校验；第三方插件不公开 `COMAddIn.Object` 时 COM 方式不可用；UIA 只能操作当前可见的功能区按钮，菜单/溢出项需要先展开。插件不猜测任何第三方私有接口。
 
 ---
 
@@ -37,8 +39,8 @@ Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组
 
 | 项 | 状态 |
 | :--- | :--- |
-| 全量编译（Release） | ✅ 2.0.0 通过（0 警告 0 错误）；Debug 需先关闭 PowerPoint，否则 DLL 被 `POWERPNT.EXE` 锁定 |
-| 单元测试 | ✅ 269 个全部通过（net48，2.0.0） |
+| 全量编译（Release） | ✅ 2.0.1 通过（0 警告 0 错误）；Debug 需先关闭 PowerPoint，否则 DLL 被 `POWERPNT.EXE` 锁定 |
+| 单元测试 | ✅ 272 个全部通过（net48，2.0.1） |
 | 命令库 | ✅ 302 条（23 条已实现并 Verified；279 条原生命令待扫描验证） |
 
 1.x 的运行期验证记录（真实 PowerPoint 加载、`gate-selftest` 3/3、MSI 安装、Alt+Tab 前台闸门修复等）

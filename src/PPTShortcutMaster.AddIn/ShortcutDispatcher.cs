@@ -52,7 +52,7 @@ namespace PPTShortcutMaster.AddIn
         {
             _core = core;
             _session = session;
-            _executor = new CommandExecutor(session, core.Commands);
+            _executor = new CommandExecutor(session, core.Commands, core.External, delegate { return core.Settings; });
             _tracker = new ContextTracker(session);
             _ui = new UiThreadDispatcher();
             _hook = new KeyboardHookService();
@@ -72,6 +72,7 @@ namespace PPTShortcutMaster.AddIn
         }
 
         public KeyboardHookService Hook { get { return _hook; } }
+        public PowerPointSession Session { get { return _session; } }
         public ContextTracker Tracker { get { return _tracker; } }
         public UiThreadDispatcher Ui { get { return _ui; } }
         public CommandExecutor Executor { get { return _executor; } }
@@ -176,6 +177,12 @@ namespace PPTShortcutMaster.AddIn
         private HookDecision OnKey(KeyEventInfo key)
         {
             if (_disposed || !_started) return HookDecision.Pass;
+
+            // QAT 模拟输入闸门（2.0 规划 §6）：注入的 Alt/KeyTip 必须原样交给 PowerPoint，
+            // 不能再走匹配。这一判断必须放在所有其它分支之前——包括前台闸门与暂停检查，
+            // 否则切换窗口/暂停时注入键可能被错误拦截或记录成用户按键。
+            if (_executor.SyntheticGuard.IsActive) return HookDecision.Pass;
+
             if (_core.IsPaused)
             {
                 // 这条路径以前完全静默：引擎处于暂停时按键一律放行，日志里一个字都不留，
@@ -214,6 +221,7 @@ namespace PPTShortcutMaster.AddIn
             ctx.ForegroundIsHost = true;
             ctx.ForegroundIsModal = ForegroundWatcher.IsForegroundModal();
             ctx.ListeningPaused = _core.IsPaused;
+            ctx.SyntheticInputActive = _executor.SyntheticGuard.IsActive;
 
             ShortcutMatch match = _core.Matcher.Match(key, ctx);
             bool trace = _logAllKeyEvents;
@@ -231,7 +239,9 @@ namespace PPTShortcutMaster.AddIn
                         "。" + DescribeContext(ctx));
                 }
                 ShortcutMatch captured = match;
-                _ui.Post(delegate { ExecuteHit(captured); });
+                CommandContext executionContext = CommandContext.FromSnapshot(ctx.Host)
+                    .WithForegroundModal(ctx.ForegroundIsModal);
+                _ui.Post(delegate { ExecuteHit(captured, executionContext); });
                 return HookDecision.Block;
             }
 
@@ -345,21 +355,21 @@ namespace PPTShortcutMaster.AddIn
 
         // ---------------- UI 线程 ----------------
 
-        private void ExecuteHit(ShortcutMatch match)
+        private void ExecuteHit(ShortcutMatch match, CommandContext context)
         {
             CommandDefinition cmd = match.Command;
             string keyText = match.Binding != null ? match.Binding.Key : "?";
 
             try
             {
-                CommandResult result = _executor.Execute(cmd);
+                CommandExecutionResult result = _executor.ExecuteCore(cmd, context);
                 LastResultText = keyText + " → " + cmd.Name + " : " +
                                  (result.Success ? "成功" : "失败 - " + result.Message);
 
                 if (result.Success)
-                    LogService.Instance.Info(LogSource, LastResultText);
+                    LogService.Instance.Info(LogSource, LastResultText + "（" + result.ProviderId + "）");
                 else
-                    LogService.Instance.Warning(LogSource, LastResultText);
+                    LogService.Instance.Warning(LogSource, LastResultText + "（" + result.ProviderId + "）");
             }
             catch (Exception ex)
             {
@@ -518,7 +528,8 @@ namespace PPTShortcutMaster.AddIn
                 _hook.ModifierDownCount,
                 _hook.InjectedDownCount,
                 PumpDescription(),
-                DeliveryDescription());
+                DeliveryDescription()) +
+                "\r\n" + _executor.DescribeProviders();
         }
 
         /// <summary>

@@ -293,6 +293,207 @@ namespace PPTShortcutMaster.Office
             }
         }
 
+        // ---------------- 第三方扩展：QAT 与 COM（2.0 规划 §4.4、§4.5）----------------
+
+        /// <summary>
+        /// 尝试在 PowerPoint 的 CommandBars 中按文字查找控件（QAT 验证的 best-effort 依据）。
+        ///
+        /// 必须如实说明能力边界：Office **没有**公开枚举 QAT 按钮及其 KeyTip 的 API。
+        /// 第三方加载项通过 Ribbon 添加的按钮通常也不在 CommandBars 里。因此这里只能
+        /// 在能枚举到的范围内做「标签是否还在」的检查；找不到不代表绑定一定失效，
+        /// 找到则说明按钮仍存在。调用方应把「无法枚举」降级为提示而不是硬失败。
+        /// </summary>
+        public bool TryFindCommandBarControlByCaption(string caption, out string foundCaption)
+        {
+            foundCaption = null;
+            if (string.IsNullOrWhiteSpace(caption) || !IsConnected) return false;
+            string needle = caption.Trim();
+            try
+            {
+                dynamic app = _application;
+                dynamic bars = app.CommandBars;
+                int barCount = Convert.ToInt32(bars.Count, CultureInfo.InvariantCulture);
+                // 上限刻意很小：这是执行路径上的 COM 枚举，遍历过多会让 PowerPoint UI 卡顿。
+                // QAT 验证本来就是 best-effort，宁可不完整也不能拖慢按键。
+                if (barCount > 50) barCount = 50;
+                for (int i = 1; i <= barCount; i++)
+                {
+                    dynamic bar;
+                    try { bar = bars[i]; } catch { continue; }
+                    dynamic controls;
+                    try { controls = bar.Controls; } catch { continue; }
+                    int controlCount;
+                    try { controlCount = Convert.ToInt32(controls.Count, CultureInfo.InvariantCulture); }
+                    catch { continue; }
+                    if (controlCount > 100) controlCount = 100;
+                    for (int j = 1; j <= controlCount; j++)
+                    {
+                        try
+                        {
+                            dynamic ctl = controls[j];
+                            string cap = SafeString(ctl.Caption);
+                            string tip = SafeString(ctl.TooltipText);
+                            string tag = SafeString(ctl.Tag);
+                            if (ContainsIgnoreCase(cap, needle) || ContainsIgnoreCase(tip, needle) || ContainsIgnoreCase(tag, needle))
+                            {
+                                foundCaption = string.IsNullOrEmpty(cap) ? tip : cap;
+                                return true;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>当前能否枚举 CommandBars（用于区分「没找到」与「无法检查」）。</summary>
+        public bool CanEnumerateCommandBars()
+        {
+            try
+            {
+                dynamic app = _application;
+                dynamic bars = app.CommandBars;
+                return Convert.ToInt32(bars.Count, CultureInfo.InvariantCulture) > 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>第三方 COM 加载项的信息快照。</summary>
+        public sealed class ComAddInInfo
+        {
+            public string ProgId { get; set; }
+            public string Description { get; set; }
+            public bool Connected { get; set; }
+            public bool ExposesAutomationObject { get; set; }
+            public string Error { get; set; }
+        }
+
+        /// <summary>列出当前 PowerPoint 已注册的 COM 加载项（含未连接的）。</summary>
+        public List<ComAddInInfo> GetComAddIns()
+        {
+            List<ComAddInInfo> result = new List<ComAddInInfo>();
+            if (!IsConnected) return result;
+            try
+            {
+                dynamic app = _application;
+                dynamic addIns = app.COMAddIns;
+                int count = Convert.ToInt32(addIns.Count, CultureInfo.InvariantCulture);
+                if (count > 500) count = 500;
+                for (int i = 1; i <= count; i++)
+                {
+                    ComAddInInfo info = new ComAddInInfo();
+                    try
+                    {
+                        dynamic ai = addIns[i];
+                        info.ProgId = SafeString(ai.ProgID);
+                        info.Description = SafeString(ai.Description);
+                        try { info.Connected = Convert.ToBoolean(ai.Connect, CultureInfo.InvariantCulture); }
+                        catch { info.Connected = false; }
+                        if (info.Connected)
+                        {
+                            try
+                            {
+                                object obj = ai.Object;
+                                info.ExposesAutomationObject = obj != null;
+                            }
+                            catch (Exception ex)
+                            {
+                                info.ExposesAutomationObject = false;
+                                info.Error = ex.Message;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        info.Error = ex.Message;
+                    }
+                    if (!string.IsNullOrEmpty(info.ProgId)) result.Add(info);
+                }
+            }
+            catch (Exception)
+            {
+                // COMAddIns 集合不可用时返回空；调用方据此给出「无法发现」而不是崩溃
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 取得第三方加载项公开的 Automation Object。
+        /// 优先走 <c>COMAddIn.Object</c>（Office 官方公开的加载项自动化入口），
+        /// 失败时才退回 <c>Type.GetTypeFromProgID</c>（可能创建独立实例，需在诊断里说明）。
+        /// </summary>
+        public object TryGetComAddInAutomationObject(string progId, out string error)
+        {
+            error = null;
+            if (!IsConnected)
+            {
+                error = "PowerPoint 会话不可用。";
+                return null;
+            }
+            if (string.IsNullOrWhiteSpace(progId))
+            {
+                error = "ProgID 为空。";
+                return null;
+            }
+
+            try
+            {
+                dynamic app = _application;
+                dynamic addIns = app.COMAddIns;
+                int count = Convert.ToInt32(addIns.Count, CultureInfo.InvariantCulture);
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic ai;
+                    try { ai = addIns[i]; } catch { continue; }
+                    string id = SafeString(ai.ProgID);
+                    if (!string.Equals(id, progId.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+
+                    bool connected;
+                    try { connected = Convert.ToBoolean(ai.Connect, CultureInfo.InvariantCulture); }
+                    catch { connected = false; }
+                    if (!connected)
+                    {
+                        error = "加载项 " + id + " 当前未加载（COMAddIns.Connect = false）。请先在「文件 → 选项 → 加载项」中启用它。";
+                        return null;
+                    }
+                    try
+                    {
+                        object obj = ai.Object;
+                        if (obj == null)
+                        {
+                            error = "加载项 " + id + " 已加载，但没有公开 Automation Object（COMAddIn.Object 为 null）。" +
+                                    "请改用 QAT 方式绑定该插件的按钮。";
+                            return null;
+                        }
+                        return obj;
+                    }
+                    catch (Exception ex)
+                    {
+                        error = "读取加载项 " + id + " 的 Automation Object 失败：" + ex.Message;
+                        return null;
+                    }
+                }
+                error = "没有找到 ProgID 为 " + progId + " 的 COM 加载项。";
+                return null;
+            }
+            catch (Exception ex)
+            {
+                error = "枚举 COM 加载项失败：" + ex.Message;
+                return null;
+            }
+        }
+
+        private static bool ContainsIgnoreCase(string text, string needle)
+        {
+            return !string.IsNullOrEmpty(text) &&
+                   text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         // ---------------- 工具 ----------------
 
         private static float ToSingle(object value)

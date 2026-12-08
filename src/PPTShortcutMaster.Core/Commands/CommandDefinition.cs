@@ -6,7 +6,7 @@ using PPTShortcutMaster.Core.Json;
 
 namespace PPTShortcutMaster.Core.Commands
 {
-    /// <summary>命令执行方式（规划 §2.3）。</summary>
+    /// <summary>命令执行方式（规划 §2.3，2.0 起扩展为 Provider 体系）。</summary>
     public enum ExecutionType
     {
         /// <summary>通过 CommandBars.ExecuteMso 调用 PowerPoint 内置 Ribbon 命令。</summary>
@@ -16,7 +16,68 @@ namespace PPTShortcutMaster.Core.Commands
         /// <summary>插件自身实现的独有功能。</summary>
         Custom = 2,
         /// <summary>多个命令串联执行。</summary>
-        Composite = 3
+        Composite = 3,
+        /// <summary>第三方插件按钮：通过快速访问工具栏（QAT）模拟 KeyTip 执行。</summary>
+        Qat = 4,
+        /// <summary>第三方插件公开的 COM Automation Object。</summary>
+        Com = 5
+    }
+
+    /// <summary>
+    /// 命令来源（2.0 规划 §3.2）。快捷键引擎只认命令 ID，不关心来源；
+    /// 真正执行由对应 Provider 完成，因此新增来源只需要新增 Provider。
+    /// </summary>
+    public enum CommandSource
+    {
+        /// <summary>插件内置功能（排版、分布、等宽等）。</summary>
+        BuiltIn = 0,
+        /// <summary>PowerPoint 原生命令（idMso）。</summary>
+        Office = 1,
+        /// <summary>第三方插件提供的命令（QAT 按钮或 COM Automation）。</summary>
+        ThirdParty = 2,
+        /// <summary>用户自定义命令（含组合命令）。</summary>
+        UserDefined = 3
+    }
+
+    /// <summary>
+    /// Provider 的稳定标识。Core 不引用 Office 程序集，因此这里只定义字符串常量；
+    /// 具体的 Provider 实现在 PPTShortcutMaster.Office 中。
+    /// </summary>
+    public static class CommandProviders
+    {
+        public const string Office = "office";
+        public const string Internal = "internal";
+        public const string Qat = "qat";
+        public const string Com = "com";
+        /// <summary>组合命令的 Provider。必须与 Internal 分开：否则注册时后注册的
+        /// Composite Provider 会覆盖 Internal Provider，导致普通内置命令找不到执行器。</summary>
+        public const string Composite = "composite";
+
+        public static string GetDisplayName(string providerId)
+        {
+            switch ((providerId ?? string.Empty).ToLowerInvariant())
+            {
+                case Office: return "PowerPoint 原生命令";
+                case Internal: return "插件内置功能";
+                case Qat: return "第三方 QAT 按钮";
+                case Com: return "第三方 COM 自动化";
+                case Composite: return "组合命令";
+                default: return string.IsNullOrEmpty(providerId) ? "未指定" : providerId;
+            }
+        }
+
+        /// <summary>按执行方式推导默认 Provider。用旧配置（没有 providerId 字段）时靠这条兼容。</summary>
+        public static string FromExecutionType(ExecutionType type)
+        {
+            switch (type)
+            {
+                case ExecutionType.Mso: return Office;
+                case ExecutionType.Qat: return Qat;
+                case ExecutionType.Com: return Com;
+                case ExecutionType.Composite: return Composite;
+                default: return Internal;
+            }
+        }
     }
 
     /// <summary>命令可用性分级（规划 §5.2）。</summary>
@@ -56,6 +117,10 @@ namespace PPTShortcutMaster.Core.Commands
         public const string Security = "Security";
         public const string Edit = "Edit";
         public const string Custom = "Custom";
+        /// <summary>第三方 QAT 按钮。</summary>
+        public const string ThirdPartyQat = "ThirdPartyQat";
+        /// <summary>第三方 COM 自动化。</summary>
+        public const string ThirdPartyCom = "ThirdPartyCom";
 
         /// <summary>分类 ID -> 中文名，用于界面左侧导航。顺序即界面显示顺序。</summary>
         public static readonly KeyValuePair<string, string>[] DisplayNames =
@@ -80,6 +145,8 @@ namespace PPTShortcutMaster.Core.Commands
             new KeyValuePair<string, string>(Export, "导出与共享"),
             new KeyValuePair<string, string>(Security, "安全与保护"),
             new KeyValuePair<string, string>(Edit, "编辑"),
+            new KeyValuePair<string, string>(ThirdPartyQat, "第三方 QAT 按钮"),
+            new KeyValuePair<string, string>(ThirdPartyCom, "第三方 COM 自动化"),
             new KeyValuePair<string, string>(Custom, "自定义命令")
         };
 
@@ -89,10 +156,24 @@ namespace PPTShortcutMaster.Core.Commands
                 if (string.Equals(kv.Key, categoryId, StringComparison.OrdinalIgnoreCase)) return kv.Value;
             return string.IsNullOrEmpty(categoryId) ? "未分类" : categoryId;
         }
+
+        /// <summary>按命令来源给出默认分类，供外部命令管理器使用。</summary>
+        public static string ForSource(CommandSource source, ExecutionType type)
+        {
+            if (source == CommandSource.ThirdParty)
+                return type == ExecutionType.Com ? ThirdPartyCom : ThirdPartyQat;
+            if (source == CommandSource.UserDefined) return Custom;
+            if (source == CommandSource.Office) return Custom;
+            return Custom;
+        }
     }
 
     /// <summary>
-    /// 一条可绑定命令的元数据。对应 commands.json 中的一条记录（规划 §8.3）。
+    /// 一条可绑定命令的元数据。对应 commands.json / external-commands.json 中的一条记录。
+    ///
+    /// 2.0 变化（规划 §3.1、§4）：在原 ExecutionType 之上增加 Source / ProviderId /
+    /// ExternalId / IsEnabled / RequiresSelection，使「命令」与「谁来执行」解耦。
+    /// 旧配置没有这些字段时按 ExecutionType 推导，保证升级后原有命令与快捷键不变。
     /// </summary>
     public sealed class CommandDefinition
     {
@@ -103,7 +184,13 @@ namespace PPTShortcutMaster.Core.Commands
             NameEn = string.Empty;
             Category = CommandCategories.Custom;
             ExecutionType = ExecutionType.Custom;
+            Source = CommandSource.BuiltIn;
             IdMso = null;
+            ExternalId = null;
+            Icon = null;
+            ProviderId = null;
+            IsEnabled = true;
+            IsFavorite = false;
             Availability = Availability.Unverified;
             AllowedContexts = ContextMask.Any;
             Description = string.Empty;
@@ -121,6 +208,31 @@ namespace PPTShortcutMaster.Core.Commands
         public string NameEn { get; set; }
         public string Category { get; set; }
         public ExecutionType ExecutionType { get; set; }
+
+        /// <summary>命令来源（规划 §3.2）。</summary>
+        public CommandSource Source { get; set; }
+
+        /// <summary>
+        /// 负责执行的 Provider 标识（<see cref="CommandProviders"/>）。
+        /// 为空时按 <see cref="ExecutionType"/> 推导，兼容 1.x 配置。
+        /// </summary>
+        public string ProviderId { get; set; }
+
+        /// <summary>
+        /// 第三方侧的稳定标识：Office 命令为 idMso；QAT 为 KeyTip；COM 为 ProgId.Method。
+        /// 与 <see cref="Id"/> 分离，QAT 顺序变化或插件升级时可以重新验证而不改用户绑定。
+        /// </summary>
+        public string ExternalId { get; set; }
+
+        /// <summary>功能区图标（imageMso 名称）。为空时界面用默认图标。</summary>
+        public string Icon { get; set; }
+
+        /// <summary>用户是否启用该命令。禁用的命令保留绑定，但执行时会被放行并给出原因。</summary>
+        public bool IsEnabled { get; set; }
+
+        /// <summary>用户是否收藏该命令（命令管理器里可快速筛选）。</summary>
+        public bool IsFavorite { get; set; }
+
         /// <summary>ExecutionType == Mso 时的内置控件 ID。</summary>
         public string IdMso { get; set; }
         public Availability Availability { get; set; }
@@ -134,6 +246,12 @@ namespace PPTShortcutMaster.Core.Commands
         public int MinShapeCount { get; set; }
         public int MaxShapeCount { get; set; }
 
+        /// <summary>是否需要先选中对象（规划 §3.1 的 RequiresSelection）。</summary>
+        public bool RequiresSelection
+        {
+            get { return MinShapeCount > 0 || (AllowedContexts & ContextMask.ShapeSelected) == ContextMask.ShapeSelected; }
+        }
+
         /// <summary>ExecutionType == Composite 时按顺序执行的子命令 ID。</summary>
         public List<string> SubCommands { get; set; }
 
@@ -142,6 +260,17 @@ namespace PPTShortcutMaster.Core.Commands
         public string VerifiedOnDate { get; set; }
         /// <summary>验证失败原因，Availability == Unsupported 时填写。</summary>
         public string FailureReason { get; set; }
+
+        /// <summary>实际使用的 Provider 标识。旧配置没有该字段时按执行方式推导。</summary>
+        public string EffectiveProviderId
+        {
+            get
+            {
+                return string.IsNullOrWhiteSpace(ProviderId)
+                    ? CommandProviders.FromExecutionType(ExecutionType)
+                    : ProviderId;
+            }
+        }
 
         /// <summary>
         /// 是否可以被绑定。规划 §5.2：Unverified 与 Unsupported 默认不允许绑定，
@@ -179,6 +308,14 @@ namespace PPTShortcutMaster.Core.Commands
             return true;
         }
 
+        /// <summary>生成一份仅用于运行时覆盖的浅拷贝（合并用户覆盖层时使用）。</summary>
+        public CommandDefinition Clone()
+        {
+            CommandDefinition c = (CommandDefinition)MemberwiseClone();
+            c.SubCommands = SubCommands != null ? new List<string>(SubCommands) : new List<string>();
+            return c;
+        }
+
         public JsonObject ToJson()
         {
             JsonObject o = new JsonObject();
@@ -187,6 +324,12 @@ namespace PPTShortcutMaster.Core.Commands
             o.Set("nameEn", NameEn);
             o.Set("category", Category);
             o.Set("executionType", ExecutionType.ToString());
+            o.Set("source", Source.ToString());
+            o.Set("providerId", EffectiveProviderId);
+            if (!string.IsNullOrEmpty(ExternalId)) o.Set("externalId", ExternalId);
+            if (!string.IsNullOrEmpty(Icon)) o.Set("icon", Icon);
+            o.Set("isEnabled", IsEnabled);
+            if (IsFavorite) o.Set("favorite", true);
             o.Set("commandId", string.IsNullOrEmpty(IdMso) ? null : IdMso);
             o.Set("availability", Availability.ToString());
             o.Set("contexts", ContextMaskExtensions.ToNames(AllowedContexts));
@@ -212,6 +355,13 @@ namespace PPTShortcutMaster.Core.Commands
             c.NameEn = o.GetString("nameEn", string.Empty);
             c.Category = o.GetString("category", CommandCategories.Custom);
             c.ExecutionType = o.GetEnum("executionType", ExecutionType.Custom);
+            c.Source = o.GetEnum("source", InferSource(c.ExecutionType));
+            c.ProviderId = o.GetString("providerId", null);
+            if (string.IsNullOrWhiteSpace(c.ProviderId)) c.ProviderId = null;
+            c.ExternalId = o.GetString("externalId", null);
+            c.Icon = o.GetString("icon", null);
+            c.IsEnabled = o.GetBool("isEnabled", true);
+            c.IsFavorite = o.GetBool("favorite", false) || o.GetBool("isFavorite", false);
             c.IdMso = o.GetString("commandId", null);
             if (string.IsNullOrWhiteSpace(c.IdMso)) c.IdMso = null;
             c.Availability = o.GetEnum("availability", Availability.Unverified);
@@ -228,6 +378,13 @@ namespace PPTShortcutMaster.Core.Commands
 
             c.SubCommands = o.GetStringList("subCommands");
             return c;
+        }
+
+        private static CommandSource InferSource(ExecutionType type)
+        {
+            if (type == ExecutionType.Mso) return CommandSource.Office;
+            if (type == ExecutionType.Qat || type == ExecutionType.Com) return CommandSource.ThirdParty;
+            return CommandSource.BuiltIn;
         }
     }
 }

@@ -115,18 +115,19 @@ namespace PPTShortcutMaster.Core.Config
                 string path = AppPaths.SettingsFile;
                 BackupFile(path, settings.KeepBackups);
                 settings.Version = AppSettings.CurrentVersion;
+                settings.SchemaVersion = AppSettings.CurrentSchemaVersion;
                 WriteAtomic(path, JsonWriter.Write(settings.ToJson(), true));
             }
         }
 
         private void MigrateSettings(AppSettings s, string path)
         {
-            // 版本迁移占位：当前只有 v1。后续版本在此按 s.Version 逐级升级，
-            // 升级后调用方保存即可落盘（规划 §8.4 "程序升级不覆盖用户配置"）。
-            if (s.Version > AppSettings.CurrentVersion)
+            // 结构性迁移由 ConfigMigrator 负责（备份 + 回滚）。这里只做版本告警，
+            // 不在读取路径上写盘——否则用户只想看一眼配置也会产生备份。
+            if (s.SchemaVersion > AppSettings.CurrentSchemaVersion)
                 RaiseWarning(path, string.Format(CultureInfo.InvariantCulture,
-                    "settings.json 版本 {0} 高于当前插件支持的 {1}，部分新选项可能被忽略。",
-                    s.Version, AppSettings.CurrentVersion), null);
+                    "settings.json 结构版本 {0} 高于当前插件支持的 {1}，部分新选项可能被忽略。",
+                    s.SchemaVersion, AppSettings.CurrentSchemaVersion), null);
         }
 
         // ---------- profiles.json ----------
@@ -226,6 +227,7 @@ namespace PPTShortcutMaster.Core.Config
             {
                 JsonObject o = new JsonObject();
                 o.Set("version", ProfileSet.CurrentVersion);
+                o.Set("schemaVersion", ProfileSet.CurrentVersion);
                 o.Set("profileId", active.Id);
                 o.Set("profileName", active.Name);
                 o.Set("generatedAtUtc", DateTime.UtcNow.ToString("o"));

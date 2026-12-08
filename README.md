@@ -1,28 +1,49 @@
 # PPT Shortcut Master
 
-Windows 桌面版 PowerPoint 自定义快捷键插件。把键盘组合映射到 PowerPoint 原生命令与插件自实现的排版命令，摆脱 `Alt+1` 这类快捷访问键。
+Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组合映射到 PowerPoint 原生命令、插件自实现的排版命令，以及第三方插件的 QAT 按钮 / COM 自动化接口，摆脱 `Alt+1` 这类快捷访问键。
 
-实现依据：[`ppt_shortcut_master.md`](ppt_shortcut_master.md)（产品规划与技术规格书）。
+实现依据：[`ppt_shortcut_master.md`](ppt_shortcut_master.md)（1.x 产品规划与技术规格书）、[`PPTShortcutMaster_2.0_Architecture_Plan.md`](PPTShortcutMaster_2.0_Architecture_Plan.md)（2.0 架构升级方案）。
+2.0 升级说明与实现映射：[`docs/2.0_UPGRADE.md`](docs/2.0_UPGRADE.md)。
+2.0 冒烟 / 功能预览测试报告：[`docs/2.0_SMOKE_TEST.md`](docs/2.0_SMOKE_TEST.md)。
 架构决策与偏离说明：[`docs/IMPLEMENTATION_NOTES.md`](docs/IMPLEMENTATION_NOTES.md)。
 
 ---
 
-## 当前状态（重要，请先读）
+## 2.0 升级（当前版本 2.0.0）
+
+2.0 把插件从「快捷键管理工具」升级为「统一命令管理平台」。原有 1.x 的三项目分层、命令库、快捷键方案与配置**全部保留**，在此基础上新增：
+
+| 能力 | 入口 / 实现 |
+| :--- | :--- |
+| 统一命令模型 | `CommandDefinition` 新增 `Source / ProviderId / ExternalId / IsEnabled / RequiresSelection / IsFavorite`，旧配置按 `executionType` 自动推导，绑定不变 |
+| Provider 执行体系 | `ICommandProvider` + `ProviderRegistry`；Office / Internal / Composite / QAT / COM 五个 Provider |
+| PowerPoint 原生命令 | `OfficeCommandProvider`，仍走 `CommandBars.ExecuteMso` |
+| 插件内置功能 | `InternalCommandProvider`，复用原 `LayoutEngine` 与处理器表 |
+| 第三方 QAT 按钮 | `QatCommandProvider` + `QatInputSimulator` + `SyntheticInputGuard`，Alt + KeyTip 模拟输入、防递归、带超时 |
+| 第三方 COM 自动化 | `ComAutomationProvider` + `ComAddInDiscovery` + `ComAutomationInvoker`，优先 `COMAddIn.Object`，异常完全隔离 |
+| 用户自定义组合 | 命令管理器里按行填写命令 ID，生成 `Composite` 命令 |
+| 冲突策略 | `ConflictPolicy`（PassThrough / Replace / Contextual）+ `ConflictManager` |
+| 命令管理器 | 功能区「命令管理器」或设置窗口「外部命令（2.0）」页：搜索、类型筛选、收藏、编辑、启用/禁用、验证、测试执行、删除、录入快捷键 |
+| 配置迁移 | `schemaVersion` 2；迁移前备份到 `Backup\migration\migration-时间戳\`，失败自动回滚；迁移后执行 JSON 完整性校验 |
+| 配置校验 | `ConfigValidator` 只报告不删除：无效快捷键、未知命令 ID、重复绑定、失效外部命令 |
+
+> **QAT 与 COM 的边界（如实说明）**：Office 没有公开枚举 QAT 按钮及 KeyTip 的 API，QAT 只能做 best-effort 标签校验；第三方插件不公开 `COMAddIn.Object` 时 COM 方式不可用，应改用 QAT。插件不猜测任何第三方私有接口。
+
+---
+
+## 1.x 当前状态（历史，保留备查）
+
+> 下表记录的是 1.0.5 当时的状态，用于对照与回退。2.0 的编译/测试结论见 [`docs/2.0_UPGRADE.md`](docs/2.0_UPGRADE.md)。
 
 | 项 | 状态 |
 | :--- | :--- |
-| 全量编译（Release / Debug） | 🟡 上一轮 ✅ 通过；**§6.8 的两处改动（版本号已推到 1.0.5）还没编译过** —— 会话的 auto mode 安全检查调 `claude-sonnet-5` 返回 HTTP 400，命令一律无法评估。恢复后要跑：`dotnet build -c Debug`、`dotnet test -c Release` |
-| 单元测试 | ✅ 224 个全部通过（net48，1.0.4 代码）。另：整个解决方案改打 `net462` 时 216 条也全过（1.0.4 新增的那几条尚未在 net462 下复跑） |
+| 全量编译（Release） | ✅ 2.0.0 通过（0 警告 0 错误）；Debug 需先关闭 PowerPoint，否则 DLL 被 `POWERPNT.EXE` 锁定 |
+| 单元测试 | ✅ 269 个全部通过（net48，2.0.0） |
 | 命令库 | ✅ 302 条（23 条已实现并 Verified；279 条原生命令待扫描验证） |
-| **在 PowerPoint 中实际加载运行** | ✅ **已验证**（2026-12-07，PowerPoint 16.0.20326 x64）：`OnConnection` → `OnStartupComplete` → 命令库 302 条 → 键盘钩子已安装 → `GetCustomUI` 返回 3095 字节 → 功能区已加载、`IRibbonUI` 可用 |
-| **快捷键真的执行命令** | ✅ **已验证**（2026-12-07，`tools\gate-selftest.ps1` 3/3 PASS）：注入 `Ctrl+Alt+C` → 日志 `命中 → 执行 center_on_slide → 成功`，形状 `Left` 从 100 变成 420（960 宽页面上 120 宽形状的水平居中值）。三个场景都过：前台是 PowerPoint、**Alt+Tab 走了再回来之后**、前台是记事本时原样放行。此前「只有第一次成功、之后一直提示不是前台窗口」的根因见 [IMPLEMENTATION_NOTES §6.3](docs/IMPLEMENTATION_NOTES.md) |
-| MSI 安装包 | 🟡 `dist\PPTShortcutMaster-1.0.4.0-x64.msi`（832 KB）已构建，但它**不含 §6.8 的两处修复**；带修复的要重跑 `installer\build-installer.ps1 -Version 1.0.5`。上一个完整实测过的是 1.0.3.0：表结构、解包载荷、`Template = x64;2052`、两个 `Bitness="always32"` 组件的属性位（4，无 0x100）、装完注册表两个视图齐全，均已校验 |
-| **MSI 实际安装到系统** | ✅ **已验证**（2026-12-07 提权安装 → 启动 PowerPoint）：日志 `基目录：c:\Program Files\PPTShortcutMaster`、`OnConnection, mode=ext_cm_Startup` → `初始化开始，触发点：OnStartupComplete`（一次）、完整生命周期、`LoadBehavior` 保持 3；`/x` 旧包 + `/i` 新包连续静默执行退出码 0；卸载后 HKLM 两个视图与 Program Files 全部清干净，`%AppData%` 配置保留 |
-| **换台电脑就失效** | ✅ 已修复（1.0.2）。根因是初始化只挂在 `OnStartupComplete`，而 Office 以 `ext_cm_AfterStartup` 连接时**不会**回调它 → 选项卡在、快捷键全废、日志零错误。详见 [IMPLEMENTATION_NOTES §6.4](docs/IMPLEMENTATION_NOTES.md)，本机用 `COMAddIns.Connect=true` 复现并验证 |
-| **别人电脑上收不到任何按键** | 🟡 **修复已写、待编译与现场验证**。嫌疑是闸门回调里那次 `GetWindowTextLength`——对别的线程的窗口它是同步 `SendMessage`，卡在 `WH_KEYBOARD_LL` 回调里超过 `LowLevelHooksTimeout` 就会被 Windows **静默摘钩**：句柄仍非空、线程照常泵消息、`keydown` 恒为 0。已改为带 20ms 超时的 `SendMessageTimeout`（删掉那个阻塞 API，有测试锁住回潮），并加**哨兵钩子**：主钩子被摘而哨兵仍在响就自动重挂，诊断新增「按键交付」行。**本机实测结果推翻了本机的嫌疑**：`主钩子 402 / 哨兵 402` 逐次相等，本机没有摘钩，118 次非修饰键全被判 `Foreign` 且每次都点名了真实的前台第三方窗口——本机是「按的时候焦点不在 PowerPoint」，不是收不到。见 [IMPLEMENTATION_NOTES §6.7、§6.8](docs/IMPLEMENTATION_NOTES.md) |
-| **诊断面板的可信度** | ✅ 已修（1.0.5 代码，未编译）。`DescribeForeground()` 原先调计账的 `Check()`，导致「本宿主 1」其实是**点诊断按钮自己记的**，还会顺手拨一次宽限时钟；哨兵计数又在 `Start()` 里被单方面清零、重装后会让判据永久失效。两处都已修，缘由见 [IMPLEMENTATION_NOTES §6.8](docs/IMPLEMENTATION_NOTES.md) |
-| **排版快捷键逐条实测** | 🟡 **命令执行链路已自动验证**（见上一行），但**对齐/分布那几条要求先选中 ≥2/≥3 个对象**，脚本用的居中命令只需 1 个，所以仍需你在 PowerPoint 里按一遍 |
-| **idMso 实测验证** | ⛔ **未执行** |
+
+1.x 的运行期验证记录（真实 PowerPoint 加载、`gate-selftest` 3/3、MSI 安装、Alt+Tab 前台闸门修复等）
+保留在 [`docs/IMPLEMENTATION_NOTES.md`](docs/IMPLEMENTATION_NOTES.md)；2.0 没有改动那条已验证的
+「钩子 → 匹配 → 投递 UI 线程 → 执行 → 刷新快照」链路，但 **QAT / COM 新增路径仍需在真实 PowerPoint 中实测**。
 
 > 曾经长期卡在「插件在 PowerPoint 里完全不出现、日志无任何异常」。根因是自声明的
 > COM 接口 GUID 抄错了（详见 [IMPLEMENTATION_NOTES §6.1](docs/IMPLEMENTATION_NOTES.md)），

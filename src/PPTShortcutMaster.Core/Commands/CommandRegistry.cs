@@ -75,6 +75,40 @@ namespace PPTShortcutMaster.Core.Commands
             return n;
         }
 
+        /// <summary>
+        /// 新增或替换一条命令（2.0 外部命令库合并入口）。
+        /// 与 <see cref="MergeOverrides"/> 不同：这里提供完整定义，不做字段级合并。
+        /// </summary>
+        public void AddOrReplace(CommandDefinition command)
+        {
+            Add(command);
+        }
+
+        /// <summary>移除一条命令，返回是否移除。</summary>
+        public bool Remove(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            CommandDefinition existing;
+            if (!_byId.TryGetValue(id, out existing)) return false;
+            _byId.Remove(id);
+            _ordered.Remove(existing);
+            return true;
+        }
+
+        /// <summary>批量合并完整命令定义（外部命令库）。返回实际加入/覆盖的条数。</summary>
+        public int MergeExternal(IEnumerable<CommandDefinition> commands)
+        {
+            int n = 0;
+            if (commands == null) return 0;
+            foreach (CommandDefinition c in commands)
+            {
+                if (c == null || string.IsNullOrEmpty(c.Id)) continue;
+                Add(c);
+                n++;
+            }
+            return n;
+        }
+
         private void Add(CommandDefinition c)
         {
             if (c == null || string.IsNullOrEmpty(c.Id)) return;
@@ -145,6 +179,12 @@ namespace PPTShortcutMaster.Core.Commands
                 if (o.ContainsKey("nameEn")) existing.NameEn = o.GetString("nameEn", existing.NameEn);
                 if (o.ContainsKey("category")) existing.Category = o.GetString("category", existing.Category);
                 if (o.ContainsKey("executionType")) existing.ExecutionType = o.GetEnum("executionType", existing.ExecutionType);
+                if (o.ContainsKey("source")) existing.Source = o.GetEnum("source", existing.Source);
+                if (o.ContainsKey("providerId")) existing.ProviderId = o.GetString("providerId", existing.ProviderId);
+                if (o.ContainsKey("externalId")) existing.ExternalId = o.GetString("externalId", existing.ExternalId);
+                if (o.ContainsKey("icon")) existing.Icon = o.GetString("icon", existing.Icon);
+                if (o.ContainsKey("isEnabled")) existing.IsEnabled = o.GetBool("isEnabled", existing.IsEnabled);
+                if (o.ContainsKey("favorite")) existing.IsFavorite = o.GetBool("favorite", existing.IsFavorite);
                 if (o.ContainsKey("commandId")) existing.IdMso = o.GetString("commandId", existing.IdMso);
                 if (o.ContainsKey("availability")) existing.Availability = o.GetEnum("availability", existing.Availability);
                 if (o.ContainsKey("description")) existing.Description = o.GetString("description", existing.Description);

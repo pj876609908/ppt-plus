@@ -2,21 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using PPTShortcutMaster.Core.Commands;
+using PPTShortcutMaster.Core.Config;
+using PPTShortcutMaster.Core.External;
 using PPTShortcutMaster.Core.Logging;
-using PPTShortcutMaster.Office.Layout;
+using PPTShortcutMaster.Core.Providers;
+using PPTShortcutMaster.Core.Threading;
+using PPTShortcutMaster.Office.External;
+using PPTShortcutMaster.Office.Execution;
 
 namespace PPTShortcutMaster.Office
 {
     /// <summary>
-    /// 统一命令执行入口（规划 §3.1 命令层 / 执行适配层）。
+    /// 统一命令执行入口（2.0 规划 §2.3 统一命令中心、§4 Provider 体系）。
     ///
-    /// 按 ExecutionType 分派：
-    ///   Mso       -> CommandBars.ExecuteMso
-    ///   Interop   -> LayoutEngine（对象模型几何计算）
-    ///   Custom    -> LayoutEngine 中的插件自有功能
-    ///   Composite -> 顺序执行 SubCommands
+    /// 2.0 起不再用 switch 硬编码执行方式，而是把命令交给 ProviderRegistry：
+    ///   Mso       -> OfficeCommandProvider（CommandBars.ExecuteMso）
+    ///   Interop   -> InternalCommandProvider（对象模型几何计算）
+    ///   Custom    -> InternalCommandProvider（插件自有功能）
+    ///   Composite -> CompositeCommandProvider（递归分派子命令）
+    ///   Qat       -> QatCommandProvider（SendInput + 防递归闸门）
+    ///   Com       -> ComAutomationProvider（COMAddIn.Object）
     ///
-    /// 本类只在 PowerPoint UI 线程被调用。
+    /// 本类只在 PowerPoint UI 线程被调用。为兼容 1.x 的调用点，仍保留
+    /// <see cref="Execute(CommandDefinition)"/> 与 <see cref="CommandResult"/> 返回值。
     /// </summary>
     public sealed class CommandExecutor
     {
@@ -24,68 +32,80 @@ namespace PPTShortcutMaster.Office
 
         private readonly PowerPointSession _session;
         private readonly CommandRegistry _registry;
-        private readonly LayoutEngine _layout;
-        private readonly Dictionary<string, Func<CommandResult>> _handlers =
-            new Dictionary<string, Func<CommandResult>>(StringComparer.OrdinalIgnoreCase);
+        private readonly ExternalCommandStore _external;
+        private readonly Func<AppSettings> _settingsProvider;
 
+        private readonly ProviderRegistry _providers = new ProviderRegistry();
+        private readonly InternalCommandProvider _internal;
+        private readonly OfficeCommandProvider _office;
+        private readonly CompositeCommandProvider _composite;
+        private readonly QatCommandProvider _qat;
+        private readonly ComAutomationProvider _com;
+        private readonly SyntheticInputGuard _syntheticGuard = new SyntheticInputGuard();
+        private readonly QatInputSimulator _qatSimulator;
+
+        /// <summary>兼容 1.x 的构造方式（单元测试 / 覆盖度自检用，没有外部命令库）。</summary>
         public CommandExecutor(PowerPointSession session, CommandRegistry registry)
+            : this(session, registry, null, null)
+        {
+        }
+
+        public CommandExecutor(
+            PowerPointSession session,
+            CommandRegistry registry,
+            ExternalCommandStore external,
+            Func<AppSettings> settingsProvider)
         {
             _session = session;
             _registry = registry;
-            _layout = new LayoutEngine(session);
-            RegisterHandlers();
+            _external = external ?? new ExternalCommandStore();
+            _settingsProvider = settingsProvider;
+
+            _internal = new InternalCommandProvider(session);
+            _office = new OfficeCommandProvider(session);
+            _qatSimulator = new QatInputSimulator(_syntheticGuard);
+            _qat = new QatCommandProvider(
+                session,
+                _external,
+                _qatSimulator,
+                delegate { AppSettings s = CurrentSettings(); return s != null ? s.QatSimulationTimeoutMs : SyntheticInputGuard.DefaultTimeoutMs; },
+                delegate { AppSettings s = CurrentSettings(); return s == null || s.QatVerifyBeforeExecute; });
+            _com = new ComAutomationProvider(session, _external);
+            _composite = new CompositeCommandProvider(registry, subId => ExecuteByIdToCore(subId, CommandContext.Unknown));
+
+            _providers.Register(_internal);
+            _providers.Register(_office);
+            _providers.Register(_qat);
+            _providers.Register(_com);
+            _providers.Register(_composite);
+
+            if (settingsProvider != null && settingsProvider() != null)
+                _internal.NudgeStepPoints = settingsProvider().NudgeStepPoints;
         }
 
-        public LayoutEngine Layout { get { return _layout; } }
+        public ProviderRegistry Providers { get { return _providers; } }
+        public InternalCommandProvider InternalProvider { get { return _internal; } }
+        public QatCommandProvider QatProvider { get { return _qat; } }
+        public ComAutomationProvider ComProvider { get { return _com; } }
+        public SyntheticInputGuard SyntheticGuard { get { return _syntheticGuard; } }
+        public QatInputSimulator QatSimulator { get { return _qatSimulator; } }
+        public Layout.LayoutEngine Layout { get { return _internal.Layout; } }
 
         public float NudgeStepPoints
         {
-            get { return _layout.NudgeStepPoints; }
-            set { _layout.NudgeStepPoints = value; }
+            get { return _internal.NudgeStepPoints; }
+            set { _internal.NudgeStepPoints = value; }
         }
 
-        private void RegisterHandlers()
+        private AppSettings CurrentSettings()
         {
-            // A01–A06 对象间对齐
-            _handlers["align_left"] = () => _layout.AlignShapes(PptEnums.msoAlignLefts, "左对齐");
-            _handlers["align_right"] = () => _layout.AlignShapes(PptEnums.msoAlignRights, "右对齐");
-            _handlers["align_top"] = () => _layout.AlignShapes(PptEnums.msoAlignTops, "顶端对齐");
-            _handlers["align_bottom"] = () => _layout.AlignShapes(PptEnums.msoAlignBottoms, "底端对齐");
-            _handlers["align_center_horizontal"] = () => _layout.AlignShapes(PptEnums.msoAlignCenters, "水平居中");
-            _handlers["align_center_vertical"] = () => _layout.AlignShapes(PptEnums.msoAlignMiddles, "垂直居中");
-
-            // A07–A08 分布
-            _handlers["distribute_horizontal"] = () => _layout.DistributeShapes(PptEnums.msoDistributeHorizontally, "横向分布");
-            _handlers["distribute_vertical"] = () => _layout.DistributeShapes(PptEnums.msoDistributeVertically, "纵向分布");
-
-            // A09–A10 页面居中
-            _handlers["center_on_slide_horizontal"] = () => _layout.CenterOnSlide(true, false, "页面水平居中");
-            _handlers["center_on_slide_vertical"] = () => _layout.CenterOnSlide(false, true, "页面垂直居中");
-
-            // A11–A12 等宽等高
-            _handlers["equal_width"] = () => _layout.EqualSize(true, false, "等宽");
-            _handlers["equal_height"] = () => _layout.EqualSize(false, true, "等高");
-            _handlers["equal_size"] = () => _layout.EqualSize(true, true, "等宽等高");
-
-            // 贴页面边缘
-            _handlers["align_to_slide_left"] = () => _layout.AlignToSlideEdge("left", "靠左到页面边缘");
-            _handlers["align_to_slide_right"] = () => _layout.AlignToSlideEdge("right", "靠右到页面边缘");
-            _handlers["align_to_slide_top"] = () => _layout.AlignToSlideEdge("top", "靠上到页面边缘");
-            _handlers["align_to_slide_bottom"] = () => _layout.AlignToSlideEdge("bottom", "靠下到页面边缘");
-
-            // 微调
-            _handlers["nudge_left"] = () => _layout.Nudge(-1f, 0f, "向左微调");
-            _handlers["nudge_right"] = () => _layout.Nudge(1f, 0f, "向右微调");
-            _handlers["nudge_up"] = () => _layout.Nudge(0f, -1f, "向上微调");
-            _handlers["nudge_down"] = () => _layout.Nudge(0f, 1f, "向下微调");
-
-            // 自定义功能
-            _handlers["select_all_shapes"] = () => _layout.SelectAllShapes("选中本页全部形状");
+            try { return _settingsProvider != null ? _settingsProvider() : null; }
+            catch { return null; }
         }
 
         /// <summary>
-        /// 覆盖度自检：找出命令库里声明为 Interop/Custom/Composite 但没有实现的命令。
-        /// 命令库与处理器分离维护，容易漂移，因此在启动和测试中都要检查。
+        /// 覆盖度自检：找出命令库里声明为 Interop/Custom/Composite/Qat/Com 但没有实现的命令。
+        /// 命令库与执行器分离维护，容易漂移，因此在启动和测试中都要检查。
         /// </summary>
         public List<string> FindUnhandledCommandIds()
         {
@@ -93,17 +113,23 @@ namespace PPTShortcutMaster.Office
             if (_registry == null) return missing;
             foreach (CommandDefinition c in _registry.All)
             {
-                if (c.ExecutionType == ExecutionType.Interop || c.ExecutionType == ExecutionType.Custom)
+                switch (c.ExecutionType)
                 {
-                    if (!_handlers.ContainsKey(c.Id)) missing.Add(c.Id);
-                }
-                else if (c.ExecutionType == ExecutionType.Composite)
-                {
-                    if (c.SubCommands == null || c.SubCommands.Count == 0) missing.Add(c.Id);
-                }
-                else if (c.ExecutionType == ExecutionType.Mso)
-                {
-                    if (string.IsNullOrWhiteSpace(c.IdMso)) missing.Add(c.Id);
+                    case ExecutionType.Interop:
+                    case ExecutionType.Custom:
+                        if (!_internal.HasHandler(c.Id)) missing.Add(c.Id);
+                        break;
+                    case ExecutionType.Composite:
+                        if (c.SubCommands == null || c.SubCommands.Count == 0) missing.Add(c.Id);
+                        break;
+                    case ExecutionType.Mso:
+                        if (string.IsNullOrWhiteSpace(c.IdMso)) missing.Add(c.Id);
+                        break;
+                    case ExecutionType.Qat:
+                    case ExecutionType.Com:
+                        // 外部命令由 external-commands.json 提供；没有配置时才视为缺失。
+                        if (_external.Count > 0 && !_external.Contains(c.Id)) missing.Add(c.Id);
+                        break;
                 }
             }
             return missing;
@@ -111,105 +137,74 @@ namespace PPTShortcutMaster.Office
 
         public CommandResult ExecuteById(string commandId)
         {
+            return ExecuteById(commandId, CommandContext.Unknown);
+        }
+
+        public CommandResult ExecuteById(string commandId, CommandContext context)
+        {
             CommandDefinition cmd = _registry != null ? _registry.Get(commandId) : null;
             if (cmd == null)
                 return CommandResult.Fail(commandId ?? "(null)", "命令库中不存在该命令。");
-            return Execute(cmd);
+            return Execute(cmd, context);
+        }
+
+        private CommandExecutionResult ExecuteByIdToCore(string commandId, CommandContext context)
+        {
+            CommandDefinition cmd = _registry != null ? _registry.Get(commandId) : null;
+            if (cmd == null)
+                return CommandExecutionResult.Fail(commandId ?? "(null)", "(none)", "命令库中不存在该命令。");
+            return ExecuteCore(cmd, context);
         }
 
         public CommandResult Execute(CommandDefinition cmd)
         {
-            if (cmd == null) return CommandResult.Fail("(null)", "命令为空。");
-
-            if (!_session.IsConnected)
-                return CommandResult.Fail(cmd.Id, "PowerPoint 会话不可用。");
-
-            try
-            {
-                switch (cmd.ExecutionType)
-                {
-                    case ExecutionType.Interop:
-                    case ExecutionType.Custom:
-                        return ExecuteLocal(cmd);
-
-                    case ExecutionType.Mso:
-                        return ExecuteMso(cmd);
-
-                    case ExecutionType.Composite:
-                        return ExecuteComposite(cmd);
-
-                    default:
-                        return CommandResult.Fail(cmd.Id, "未知的执行方式：" + cmd.ExecutionType);
-                }
-            }
-            catch (Exception ex)
-            {
-                // 绝不让异常穿透到 PowerPoint 消息循环或键盘钩子
-                LogService.Instance.Error(LogSource, "执行命令 " + cmd.Id + " 时发生未处理异常", ex);
-                return CommandResult.Fail(cmd.Id, "未处理异常：" + ex.Message);
-            }
+            return Execute(cmd, CommandContext.Unknown);
         }
 
-        private CommandResult ExecuteLocal(CommandDefinition cmd)
+        public CommandResult Execute(CommandDefinition cmd, CommandContext context)
         {
-            Func<CommandResult> handler;
-            if (!_handlers.TryGetValue(cmd.Id, out handler))
-                return CommandResult.Fail(cmd.Id, "该命令尚未实现处理器（命令库与执行器不同步）。");
-            return handler();
+            CommandExecutionResult result = ExecuteCore(cmd, context);
+            if (result.Success) return CommandResult.Ok(result.CommandId, result.Message);
+            return CommandResult.Fail(result.CommandId, result.Message);
         }
 
-        private CommandResult ExecuteMso(CommandDefinition cmd)
+        /// <summary>2.0：返回结构化结果，供 Provider 链与界面「测试执行」使用。</summary>
+        public CommandExecutionResult ExecuteCore(CommandDefinition cmd, CommandContext context)
         {
-            if (string.IsNullOrWhiteSpace(cmd.IdMso))
-                return CommandResult.Fail(cmd.Id, "命令缺少 idMso。");
+            if (cmd == null) return CommandExecutionResult.Fail("(null)", "(none)", "命令为空。");
 
-            // 可用性检查只用于诊断：某些命令即使 GetEnabledMso 返回 false 也能执行，
-            // 因此不作为硬性拦截条件，实际结果以 ExecuteMso 为准（规划 §5.2 Conditional）。
-            bool enabled;
-            string enabledError;
-            bool known = _session.TryGetEnabledMso(cmd.IdMso, out enabled, out enabledError);
-            if (!known)
-            {
-                LogService.Instance.Warning(LogSource, string.Format(CultureInfo.InvariantCulture,
-                    "命令 {0} 的 idMso \"{1}\" 无法通过 GetEnabledMso 查询：{2}",
-                    cmd.Id, cmd.IdMso, enabledError));
-                return CommandResult.Fail(cmd.Id, string.Format(CultureInfo.InvariantCulture,
-                    "idMso \"{0}\" 在当前 Office 版本无效（{1}）。请用命令扫描工具重新验证。",
-                    cmd.IdMso, enabledError));
-            }
-            if (!enabled)
-            {
-                LogService.Instance.Debug(LogSource, string.Format(CultureInfo.InvariantCulture,
-                    "命令 {0} (idMso={1}) 当前上下文报告为不可用，仍尝试执行。", cmd.Id, cmd.IdMso));
-            }
+            if (_session == null || !_session.IsConnected)
+                return CommandExecutionResult.Fail(cmd.Id, cmd.EffectiveProviderId, "PowerPoint 会话不可用。");
 
-            string error;
-            if (_session.ExecuteMso(cmd.IdMso, out error))
-                return CommandResult.Ok(cmd.Id, "已执行内置命令 " + cmd.IdMso + "（" + cmd.Name + "）。");
-
-            return CommandResult.Fail(cmd.Id, error);
+            return _providers.Execute(cmd, context ?? CommandContext.Unknown);
         }
 
-        private CommandResult ExecuteComposite(CommandDefinition cmd)
+        /// <summary>执行前验证（命令管理器「测试」按钮先验证再执行）。</summary>
+        public CommandValidationResult Validate(CommandDefinition cmd, CommandContext context)
         {
-            if (cmd.SubCommands == null || cmd.SubCommands.Count == 0)
-                return CommandResult.Fail(cmd.Id, "组合命令没有子命令。");
+            if (cmd == null) return CommandValidationResult.Invalid("命令为空。");
+            if (_session == null || !_session.IsConnected)
+                return CommandValidationResult.Invalid("PowerPoint 会话不可用。");
+            return _providers.Validate(cmd, context ?? CommandContext.Unknown);
+        }
 
-            List<string> failures = new List<string>();
-            int ok = 0;
-            foreach (string subId in cmd.SubCommands)
-            {
-                CommandResult r = ExecuteById(subId);
-                if (r.Success) ok++;
-                else failures.Add(subId + "：" + r.Message);
-            }
+        /// <summary>诊断：各 Provider 的注册情况。</summary>
+        public string DescribeProviders()
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append("Provider：");
+            foreach (ICommandProvider p in _providers.All)
+                sb.Append(' ').Append(p.ProviderId).Append('(').Append(p.DisplayName).Append(')');
+            sb.Append("；QAT 闸门：").Append(_syntheticGuard.Describe());
+            return sb.ToString();
+        }
 
-            if (failures.Count == 0)
-                return CommandResult.Ok(cmd.Id, string.Format(CultureInfo.InvariantCulture,
-                    "组合命令完成（{0} 步）。", ok));
-
-            return CommandResult.Fail(cmd.Id, string.Format(CultureInfo.InvariantCulture,
-                "组合命令部分失败（成功 {0} 步）：{1}", ok, string.Join(" | ", failures.ToArray())));
+        /// <summary>把命令执行结果写成一行结构化日志，供调度器与界面共用。</summary>
+        public static string DescribeResult(CommandExecutionResult result)
+        {
+            if (result == null) return "无结果";
+            return string.Format(CultureInfo.InvariantCulture, "{0} [{1}] {2}",
+                result.Success ? "成功" : "失败", result.ProviderId, result.Message);
         }
     }
 }

@@ -10,9 +10,11 @@
     "组合键选择原则：一律 Ctrl+Alt+ 前缀，并逐条避开 BuiltInShortcuts 中已知的 PowerPoint 原生组合。",
     "例如 Ctrl+Alt+V 是 PowerPoint 的\"选择性粘贴\"，所以垂直居中改用 Ctrl+Alt+M。"
   ],
-  "version": 1,
+  "version": 2,
+  "schemaVersion": 2,
   "settings": {
-    "version": 1,
+    "version": 2,
+    "schemaVersion": 2,
     "activeProfile": "default",
     "allowUnverifiedCommands": false,
     "ignoreInjectedKeys": true,
@@ -30,7 +32,10 @@
     "allowSingleKeyShortcuts": false,
     "logAllKeyEvents": false,
     "foregroundGraceMs": 1500,
-    "swallowAltKeyUp": false
+    "swallowAltKeyUp": false,
+    "qatSimulationTimeoutMs": 1500,
+    "qatVerifyBeforeExecute": true,
+    "favoriteCommandIds": []
   },
   "profile": {
     "id": "default",

@@ -161,6 +161,11 @@ namespace PPTShortcutMaster.Core.Context
         public bool ForegroundIsModal;
         /// <summary>用户暂停了监听。</summary>
         public bool ListeningPaused;
+        /// <summary>
+        /// QAT 等命令正在注入模拟按键。此时钩子必须原样放行且不做匹配，
+        /// 否则注入的 Alt/KeyTip 会再次命中快捷键造成递归（2.0 规划 §6）。
+        /// </summary>
+        public bool SyntheticInputActive;
 
         /// <summary>上下文快照允许的最大年龄，超过即视为不可信。</summary>
         public static readonly TimeSpan MaxSnapshotAge = TimeSpan.FromMilliseconds(1500);

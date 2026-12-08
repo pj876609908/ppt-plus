@@ -53,6 +53,18 @@ namespace PPTShortcutMaster.Core.Config
         /// <summary>用户自定义命令（不随插件升级被覆盖）。</summary>
         public static string UserCommandsFile { get { return Path.Combine(DatabaseDir, "user-commands.json"); } }
 
+        /// <summary>
+        /// 2.0 外部命令库：第三方 QAT 按钮、第三方 COM 自动化、用户自定义组合命令。
+        /// 与 1.x 的 Database 目录保持一致，避免升级时移动用户数据。
+        /// </summary>
+        public static string ExternalCommandsFile { get { return Path.Combine(DatabaseDir, "external-commands.json"); } }
+
+        /// <summary>
+        /// 2.0 配置迁移日志与回滚点目录。迁移前会把整个 Config 目录与外部命令文件
+        /// 复制到 <c>Backup\migration-YYYYMMDD-HHmmss\</c>，失败时自动回滚。
+        /// </summary>
+        public static string MigrationBackupRoot { get { return Path.Combine(BackupDir, "migration"); } }
+
         public static void EnsureDirectories()
         {
             Directory.CreateDirectory(ConfigDir);
@@ -65,11 +77,19 @@ namespace PPTShortcutMaster.Core.Config
     /// <summary>settings.json 的全局开关。</summary>
     public sealed class AppSettings
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
+
+        /// <summary>
+        /// 2.0 配置结构版本（规划 §8）。与 <see cref="Version"/> 分开：
+        /// Version 表示插件写配置的行为版本，SchemaVersion 只描述字段结构，
+        /// 迁移逻辑按它判断是否需要备份/升级。
+        /// </summary>
+        public const int CurrentSchemaVersion = 2;
 
         public AppSettings()
         {
             Version = CurrentVersion;
+            SchemaVersion = CurrentSchemaVersion;
             ActiveProfileId = "default";
             AllowUnverifiedCommands = false;
             IgnoreInjectedKeys = true;
@@ -88,9 +108,15 @@ namespace PPTShortcutMaster.Core.Config
             LogAllKeyEvents = false;
             ForegroundGraceMs = 1500;
             SwallowAltKeyUp = false;
+            QatSimulationTimeoutMs = 1500;
+            QatVerifyBeforeExecute = true;
+            FavoriteCommandIds = new List<string>();
         }
 
         public int Version { get; set; }
+
+        /// <summary>配置结构版本。读到旧值（0/1）时由 ConfigMigrator 升级并备份。</summary>
+        public int SchemaVersion { get; set; }
         /// <summary>当前生效的方案 ID。</summary>
         public string ActiveProfileId { get; set; }
 
@@ -197,10 +223,27 @@ namespace PPTShortcutMaster.Core.Config
         /// </summary>
         public bool SwallowAltKeyUp { get; set; }
 
+        /// <summary>
+        /// QAT 模拟输入保护窗口（毫秒，2.0 规划 §6）。注入 Alt + KeyTip 期间，
+        /// 键盘钩子会直接放行，避免模拟按键回流触发快捷键。窗口越短越安全，
+        /// 但必须覆盖 PowerPoint 处理 KeyTip 的时间；默认 1500ms。
+        /// </summary>
+        public int QatSimulationTimeoutMs { get; set; }
+
+        /// <summary>
+        /// 执行 QAT 按钮前先验证 KeyTip 是否仍指向预期按钮（2.0 规划 §4.4）。
+        /// 默认开启；无法枚举 QAT 时验证会降级为「跳过」，不会阻止执行。
+        /// </summary>
+        public bool QatVerifyBeforeExecute { get; set; }
+
+        /// <summary>收藏的命令 ID（2.0 规划 §9：命令管理器支持收藏）。</summary>
+        public List<string> FavoriteCommandIds { get; set; }
+
         public JsonObject ToJson()
         {
             JsonObject o = new JsonObject();
             o.Set("version", Version);
+            o.Set("schemaVersion", SchemaVersion);
             o.Set("activeProfile", ActiveProfileId);
             o.Set("allowUnverifiedCommands", AllowUnverifiedCommands);
             o.Set("ignoreInjectedKeys", IgnoreInjectedKeys);
@@ -219,6 +262,10 @@ namespace PPTShortcutMaster.Core.Config
             o.Set("logAllKeyEvents", LogAllKeyEvents);
             o.Set("foregroundGraceMs", ForegroundGraceMs);
             o.Set("swallowAltKeyUp", SwallowAltKeyUp);
+            o.Set("qatSimulationTimeoutMs", QatSimulationTimeoutMs);
+            o.Set("qatVerifyBeforeExecute", QatVerifyBeforeExecute);
+            if (FavoriteCommandIds != null && FavoriteCommandIds.Count > 0)
+                o.Set("favoriteCommandIds", FavoriteCommandIds);
             return o;
         }
 
@@ -245,6 +292,10 @@ namespace PPTShortcutMaster.Core.Config
             s.LogAllKeyEvents = o.GetBool("logAllKeyEvents", s.LogAllKeyEvents);
             s.ForegroundGraceMs = Clamp(o.GetInt("foregroundGraceMs", s.ForegroundGraceMs), 0, 10000);
             s.SwallowAltKeyUp = o.GetBool("swallowAltKeyUp", s.SwallowAltKeyUp);
+            s.SchemaVersion = o.GetInt("schemaVersion", o.GetInt("version", 1));
+            s.QatSimulationTimeoutMs = Clamp(o.GetInt("qatSimulationTimeoutMs", s.QatSimulationTimeoutMs), 300, 5000);
+            s.QatVerifyBeforeExecute = o.GetBool("qatVerifyBeforeExecute", s.QatVerifyBeforeExecute);
+            s.FavoriteCommandIds = o.GetStringList("favoriteCommandIds");
             return s;
         }
 
@@ -332,6 +383,8 @@ namespace PPTShortcutMaster.Core.Config
                     Enabled = src.Enabled,
                     OverrideBuiltIn = src.OverrideBuiltIn,
                     AllowUnverified = src.AllowUnverified,
+                    Policy = src.Policy,
+                    Context = src.Context,
                     Notes = src.Notes
                 });
             }
@@ -342,11 +395,12 @@ namespace PPTShortcutMaster.Core.Config
     /// <summary>全部方案 + 当前生效方案（profiles.json）。</summary>
     public sealed class ProfileSet
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
 
         public ProfileSet()
         {
             Profiles = new List<Profile>();
+            Version = CurrentVersion;
         }
 
         public int Version { get; set; }
@@ -364,6 +418,7 @@ namespace PPTShortcutMaster.Core.Config
         {
             JsonObject o = new JsonObject();
             o.Set("version", CurrentVersion);
+            o.Set("schemaVersion", CurrentVersion);
             JsonArray arr = new JsonArray();
             foreach (Profile p in Profiles) if (p != null) arr.Add(p.ToJson());
             o.Set("profiles", arr);
@@ -374,7 +429,7 @@ namespace PPTShortcutMaster.Core.Config
         {
             ProfileSet set = new ProfileSet();
             if (o == null) return set;
-            set.Version = o.GetInt("version", CurrentVersion);
+            set.Version = o.GetInt("schemaVersion", o.GetInt("version", CurrentVersion));
             JsonArray arr = o.GetArray("profiles");
             if (arr != null)
             {

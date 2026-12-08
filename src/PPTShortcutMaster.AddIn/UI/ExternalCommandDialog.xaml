@@ -1,0 +1,77 @@
+<Window x:Class="PPTShortcutMaster.AddIn.UI.ExternalCommandDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="外部命令" Height="620" Width="640"
+        MinHeight="480" MinWidth="560"
+        WindowStartupLocation="CenterOwner"
+        FontFamily="Microsoft YaHei UI" FontSize="13">
+  <Grid Margin="14">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+        <TextBlock Text="命令来源" Foreground="#555" />
+        <TextBlock x:Name="TxtKind" FontWeight="Bold" FontSize="15" Margin="0,2,0,10" Text="—" />
+
+        <TextBlock Text="显示名称" Foreground="#555" />
+        <TextBox x:Name="TxtName" Margin="0,2,0,8" />
+
+        <!-- QAT -->
+        <StackPanel x:Name="PanelQat">
+          <TextBlock Text="KeyTip（在 PowerPoint 中按 Alt 可看到按钮上的字母提示）" Foreground="#555" />
+          <TextBox x:Name="TxtKeyTip" Margin="0,2,0,8" FontFamily="Consolas" />
+          <TextBlock Text="预期按钮文字（可选，用于检测 QAT 重排后绑定失效）" Foreground="#555" />
+          <TextBox x:Name="TxtExpectedLabel" Margin="0,2,0,8" />
+          <TextBlock Text="来源加载项（可选，便于排查）" Foreground="#555" />
+          <TextBox x:Name="TxtSourceAddIn" Margin="0,2,0,8" />
+          <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#8A5A00" Margin="0,0,0,8"
+                     Text="提示：请先把第三方按钮加入 PowerPoint 快速访问工具栏（QAT）。KeyTip 是按钮的字母提示，不是按钮位置；QAT 顺序变化后请重新验证。QAT 只是兼容性桥接，不能保证所有第三方按钮都能用。" />
+        </StackPanel>
+
+        <!-- COM -->
+        <StackPanel x:Name="PanelCom">
+          <TextBlock Text="ProgID（第三方加载项的 ProgID）" Foreground="#555" />
+          <DockPanel Margin="0,2,0,8">
+            <Button DockPanel.Dock="Right" Content="发现加载项" Click="BtnDiscover_Click" Margin="6,0,0,0" />
+            <ComboBox x:Name="CmbProgId" IsEditable="True" />
+          </DockPanel>
+          <TextBlock Text="方法名" Foreground="#555" />
+          <TextBox x:Name="TxtMethod" Margin="0,2,0,8" FontFamily="Consolas" />
+          <TextBlock Text="参数（JSON 数组，无参数留空；例如 [&quot;slide&quot;, 1]）" Foreground="#555" />
+          <TextBox x:Name="TxtArguments" Margin="0,2,0,8" Height="60" AcceptsReturn="True"
+                   TextWrapping="Wrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" />
+          <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#8A5A00" Margin="0,0,0,8"
+                     Text="只调用第三方插件主动公开的 Automation Object 方法。插件没有公开对象时会明确报告，请改用 QAT 方式；插件不会猜测私有接口。" />
+        </StackPanel>
+
+        <!-- 用户自定义组合 -->
+        <StackPanel x:Name="PanelUser">
+          <TextBlock Text="组合步骤（每行一个命令 ID，按顺序执行）" Foreground="#555" />
+          <TextBox x:Name="TxtSteps" Margin="0,2,0,8" Height="110" AcceptsReturn="True"
+                   TextWrapping="Wrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" />
+          <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#666" Margin="0,0,0,8"
+                     Text="可以在「命令库与映射」页选中命令查看它的命令 ID。组合命令可以混合 PowerPoint 原生命令、插件内置功能和第三方命令。" />
+        </StackPanel>
+
+        <TextBlock Text="备注（可选）" Foreground="#555" />
+        <TextBox x:Name="TxtNotes" Margin="0,2,0,8" Height="50" AcceptsReturn="True" TextWrapping="Wrap" />
+
+        <CheckBox x:Name="ChkEnabled" Content="启用此命令" IsChecked="True" />
+
+        <Border BorderBrush="#EEE" BorderThickness="1" Padding="8" Margin="0,10,0,0" MinHeight="56">
+          <TextBlock x:Name="TxtStatus" TextWrapping="Wrap" Foreground="#666" Text="填写后可以先点「验证」，或直接保存。" />
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+      <Button Content="验证" Click="BtnValidate_Click" />
+      <Button Content="测试执行" Click="BtnTest_Click" />
+      <Button Content="保存" Click="BtnSave_Click" IsDefault="True" />
+      <Button Content="取消" Click="BtnCancel_Click" IsCancel="True" />
+    </StackPanel>
+  </Grid>
+</Window>

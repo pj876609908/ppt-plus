@@ -15,6 +15,8 @@ namespace PPTShortcutMaster.Core.Shortcuts
             Id = Guid.NewGuid().ToString("N").Substring(0, 8);
             Enabled = true;
             Notes = string.Empty;
+            Policy = ConflictPolicy.Contextual;
+            Context = string.Empty;
         }
 
         public ShortcutBinding(string id, string key, string commandId)
@@ -34,6 +36,44 @@ namespace PPTShortcutMaster.Core.Shortcuts
         public bool OverrideBuiltIn { get; set; }
         /// <summary>用户已确认绑定 Unverified 状态的命令（规划 §5.2）。</summary>
         public bool AllowUnverified { get; set; }
+
+        /// <summary>冲突处理策略（2.0 规划 §3.4）。默认按上下文。</summary>
+        public ConflictPolicy Policy { get; set; }
+
+        /// <summary>
+        /// 绑定额外的上下文限制，逗号/空格分隔的 ContextState 名称。
+        /// 为空时使用命令自身声明的 contexts；非空时两者都要满足。
+        /// </summary>
+        public string Context
+        {
+            get { return _context; }
+            set
+            {
+                _context = value;
+                _contextMask = null;
+            }
+        }
+
+        private string _context = string.Empty;
+        private ContextMask? _contextMask;
+
+        /// <summary>解析 <see cref="Context"/> 得到的掩码；未设置时返回 null。</summary>
+        public ContextMask? ContextMask
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Context)) return null;
+                if (!_contextMask.HasValue)
+                {
+                    System.Collections.Generic.List<string> names =
+                        new System.Collections.Generic.List<string>(Context.Split(
+                            new[] { ',', ';', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries));
+                    _contextMask = ContextMaskExtensions.Parse(names);
+                }
+                return _contextMask;
+            }
+        }
+
         public string Notes { get; set; }
 
         /// <summary>解析后的组合键；解析失败时为 <see cref="KeyChord.Empty"/>。</summary>
@@ -53,6 +93,8 @@ namespace PPTShortcutMaster.Core.Shortcuts
             o.Set("enabled", Enabled);
             if (OverrideBuiltIn) o.Set("overrideBuiltIn", true);
             if (AllowUnverified) o.Set("allowUnverified", true);
+            if (Policy != ConflictPolicy.Contextual) o.Set("conflictPolicy", Policy.ToString());
+            if (!string.IsNullOrEmpty(Context)) o.Set("context", Context);
             if (!string.IsNullOrEmpty(Notes)) o.Set("notes", Notes);
             return o;
         }
@@ -67,6 +109,8 @@ namespace PPTShortcutMaster.Core.Shortcuts
             b.Enabled = o.GetBool("enabled", true);
             b.OverrideBuiltIn = o.GetBool("overrideBuiltIn", false);
             b.AllowUnverified = o.GetBool("allowUnverified", false);
+            b.Policy = o.GetEnum("conflictPolicy", ConflictPolicy.Contextual);
+            b.Context = o.GetString("context", string.Empty);
             b.Notes = o.GetString("notes", string.Empty);
 
             KeyChord chord;
@@ -206,6 +250,10 @@ namespace PPTShortcutMaster.Core.Shortcuts
         {
             if (!key.IsDown) return ShortcutMatch.NotBound;
 
+            // 模拟输入（QAT 的 Alt+KeyTip）期间：不匹配、不拦截，原样交给 PowerPoint。
+            // 否则插件自己的注入键会再次命中快捷键，形成递归（2.0 规划 §6）。
+            if (ctx.SyntheticInputActive) return ShortcutMatch.NotBound;
+
             // 前台不是本 PowerPoint 实例：完全不干预（规划 §7.1、§13 多实例风险）
             if (!ctx.ForegroundIsHost) return ShortcutMatch.NotBound;
             if (ctx.ListeningPaused) return ShortcutMatch.NotBound;
@@ -213,6 +261,10 @@ namespace PPTShortcutMaster.Core.Shortcuts
             Dictionary<KeyChord, ShortcutBinding> map = _byChord;
             ShortcutBinding binding;
             if (!map.TryGetValue(key.ToChord(), out binding)) return ShortcutMatch.NotBound;
+
+            // PassThrough：用户明确要求让给宿主/系统，键直接放行（绑定保留以便以后改回）
+            if (binding.Policy == ConflictPolicy.PassThrough)
+                return ShortcutMatch.NotBound;
 
             // 上下文不可信（快照过期等）——优先放行
             if (!ctx.IsContextReliable)
@@ -227,6 +279,16 @@ namespace PPTShortcutMaster.Core.Shortcuts
             CommandDefinition cmd = _registry.Get(binding.CommandId);
             if (cmd == null)
                 return ShortcutMatch.Blocked_(binding, null, "命令 '" + binding.CommandId + "' 不存在于命令库。");
+
+            if (!cmd.IsEnabled)
+                return ShortcutMatch.Blocked_(binding, cmd, "命令已被禁用（命令管理器中可重新启用）。");
+
+            // 绑定级上下文是命令上下文的额外收窄：两者都满足才执行（2.0 规划 §3.3）。
+            ContextMask? bindingMask = binding.ContextMask;
+            if (bindingMask.HasValue && (bindingMask.Value & state.ToMask()) == ContextMask.None)
+                return ShortcutMatch.Blocked_(binding, cmd,
+                    "该绑定仅在 " + string.Join(", ", ContextMaskExtensions.ToNames(bindingMask.Value).ToArray()) +
+                    " 下生效，当前上下文为 " + ContextMaskExtensions.Describe(state) + "。");
 
             if (cmd.Availability == Availability.Unsupported)
                 return ShortcutMatch.Blocked_(binding, cmd,

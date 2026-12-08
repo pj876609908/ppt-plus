@@ -1,8 +1,18 @@
 PPT Shortcut Master
 ===================
 
-PowerPoint 自定义快捷键插件。把键盘组合映射到 PowerPoint 原生命令，
-以及插件自带的排版增强命令（对齐、分布、页面居中、等宽等高、微调等）。
+PowerPoint 统一命令与快捷键管理平台（2.0）。
+把键盘组合映射到 PowerPoint 原生命令、插件自带的排版增强命令，
+以及第三方插件的 QAT 按钮 / 公开 COM Automation 接口。
+
+2.0 新增
+--------
+  功能区「命令管理器」（或「快捷键设置」→「外部命令（2.0）」）：
+    - 第三方 QAT 按钮：填 KeyTip，模拟 Alt+KeyTip 执行
+    - 第三方 COM 自动化：填 ProgID / 方法名 / JSON 参数
+    - 用户自定义组合命令：按行填写已有命令 ID
+  外部命令保存在 Database\external-commands.json；
+  配置迁移前会自动备份到 Backup\migration\。
 
 安装目录
 --------
@@ -27,7 +37,8 @@ PowerPoint 自定义快捷键插件。把键盘组合映射到 PowerPoint 原生
     Config\shortcuts.json    当前生效方案的只读镜像（用于查看与灾难恢复）
     Database\commands.json   内置命令库副本（仅供参考，改动请写 user-commands.json）
     Database\verification.json  命令扫描工具的验证结果，启动时合并生效
-    Backup\                  自动备份
+    Database\external-commands.json  2.0 外部命令库（QAT / COM / 组合）
+    Backup\                  自动备份；Backup\migration\ 为配置迁移备份
     Logs\                    日志 pptsm-YYYYMMDD.log
 
 开箱即用的默认快捷键

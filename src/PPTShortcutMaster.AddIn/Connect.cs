@@ -387,6 +387,8 @@ namespace PPTShortcutMaster.AddIn
                 : "功能区：尚未加载（PowerPoint 建好选项卡后才会出现；长时间不出现请看日志）");
             sb.AppendLine();
             if (_core != null) sb.AppendLine(_core.GetStatusSummary());
+            if (_core != null && _core.LastMigration != null)
+                sb.AppendLine("配置迁移：" + _core.LastMigration);
             sb.AppendLine();
             if (_dispatcher != null) sb.AppendLine(_dispatcher.GetDiagnostics());
             sb.AppendLine();
@@ -600,6 +602,19 @@ namespace PPTShortcutMaster.AddIn
             catch (Exception ex) { LogService.Instance.Error(LogSource, "打开速查表失败", ex); }
         }
 
+        /// <summary>
+        /// 2.0 命令管理器入口：统一管理 Office 原生命令、第三方 QAT/COM 命令与用户自定义组合。
+        /// </summary>
+        public void OnCommandManagerClick(object control)
+        {
+            try { EnsureReady("命令管理器"); ShowWindow(MainWindowTab.External); }
+            catch (Exception ex)
+            {
+                LogService.Instance.Error(LogSource, "打开命令管理器失败", ex);
+                SafeMessageBox("打开命令管理器失败：\r\n" + ex.Message);
+            }
+        }
+
         public void OnReloadClick(object control)
         {
             try
@@ -680,6 +695,11 @@ namespace PPTShortcutMaster.AddIn
             sb.AppendLine(DescribeInstances());
             sb.AppendLine();
             if (_core != null) sb.AppendLine(_core.GetStatusSummary());
+            if (_core != null)
+            {
+                sb.AppendLine("外部命令文件：" + _core.External.FilePath);
+                if (_core.LastMigration != null) sb.AppendLine("配置迁移：" + _core.LastMigration);
+            }
             sb.AppendLine();
             if (_dispatcher != null) sb.AppendLine(_dispatcher.GetDiagnostics());
             else sb.AppendLine("调度器未启动。");

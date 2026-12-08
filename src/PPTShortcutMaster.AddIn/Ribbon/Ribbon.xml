@@ -16,6 +16,14 @@
       <tab id="tabPptsm" label="快捷键">
 
         <group id="grpPptsmMain" label="PPT Shortcut Master">
+          <button id="btnPptsmCommandManager"
+                  label="命令管理器"
+                  size="large"
+                  imageMso="SelectionPane"
+                  onAction="OnCommandManagerClick"
+                  screentip="统一命令管理（2.0）"
+                  supertip="管理 PowerPoint 原生命令、第三方 QAT 按钮、第三方 COM 自动化与用户自定义组合命令，并统一录入快捷键。" />
+
           <button id="btnPptsmSettings"
                   label="快捷键设置"
                   size="large"

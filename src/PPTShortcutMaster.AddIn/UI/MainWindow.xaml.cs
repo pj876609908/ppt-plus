@@ -12,9 +12,11 @@ using PPTShortcutMaster.Core.Commands;
 using PPTShortcutMaster.Core.Config;
 using PPTShortcutMaster.Core.Conflicts;
 using PPTShortcutMaster.Core.Context;
+using PPTShortcutMaster.Core.External;
 using PPTShortcutMaster.Core.Keyboard;
 using PPTShortcutMaster.Core.Logging;
 using PPTShortcutMaster.Core.Shortcuts;
+using PPTShortcutMaster.Office;
 
 namespace PPTShortcutMaster.AddIn.UI
 {
@@ -24,7 +26,8 @@ namespace PPTShortcutMaster.AddIn.UI
         Profiles = 1,
         Log = 2,
         Cheatsheet = 3,
-        Diagnostics = 4
+        Diagnostics = 4,
+        External = 5
     }
 
     /// <summary>
@@ -51,6 +54,21 @@ namespace PPTShortcutMaster.AddIn.UI
         public string Status { get; set; }
     }
 
+    /// <summary>外部命令管理器的一行（2.0 规划 §9）。</summary>
+    public sealed class ExternalCommandRow
+    {
+        public CommandDefinition Command { get; set; }
+        public string CommandId { get; set; }
+        /// <summary>"qat" / "com" / "user"</summary>
+        public string Kind { get; set; }
+        public string DisplayName { get; set; }
+        public string KindText { get; set; }
+        public string ExternalText { get; set; }
+        public string KeyText { get; set; }
+        public string EnabledText { get; set; }
+        public string ValidationText { get; set; }
+    }
+
     /// <summary>
     /// 快捷键设置主窗口（规划 §4.3、§4.4）。
     /// 采用代码后置而非 MVVM 框架：本插件不引入任何第三方依赖，
@@ -61,10 +79,12 @@ namespace PPTShortcutMaster.AddIn.UI
         private const string LogSource = "UI";
         private const string AllCategoryToken = "*";
         private const string BoundCategoryToken = "*bound";
+        private const string FavoriteCategoryToken = "*fav";
 
         private readonly ApplicationCore _core;
         private readonly ShortcutDispatcher _dispatcher;
         private readonly List<CommandRow> _rows = new List<CommandRow>();
+        private readonly List<ExternalCommandRow> _externalRows = new List<ExternalCommandRow>();
 
         private CommandRow _selected;
         private string _category = AllCategoryToken;
@@ -76,6 +96,9 @@ namespace PPTShortcutMaster.AddIn.UI
             InitializeComponent();
             _core = core;
             _dispatcher = dispatcher;
+            // 初始化时不要在 XAML 里用 IsSelected 触发事件（_core 尚未赋值）；
+            // 这里再选中默认项，事件处理时依赖已经就绪。
+            CmbExtKind.SelectedIndex = 0;
 
             Closed += MainWindow_Closed;
             Loaded += delegate
@@ -83,6 +106,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 LoadCategories();
                 LoadProfiles();
                 RefreshCommandList();
+                RefreshExternalCommands();
                 RefreshCheatsheet();
                 RefreshLogView();
                 RefreshDiagnostics();
@@ -101,6 +125,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 case MainWindowTab.Log: Tabs.SelectedItem = TabLog; RefreshLogView(); break;
                 case MainWindowTab.Cheatsheet: Tabs.SelectedItem = TabCheatsheet; RefreshCheatsheet(); break;
                 case MainWindowTab.Diagnostics: Tabs.SelectedItem = TabDiag; RefreshDiagnostics(); break;
+                case MainWindowTab.External: Tabs.SelectedItem = TabExternal; RefreshExternalCommands(); break;
             }
         }
 
@@ -114,6 +139,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 CategoryList.Items.Clear();
                 CategoryList.Items.Add(new ListBoxItem { Content = "全部命令", Tag = AllCategoryToken });
                 CategoryList.Items.Add(new ListBoxItem { Content = "★ 已绑定", Tag = BoundCategoryToken });
+                CategoryList.Items.Add(new ListBoxItem { Content = "★ 收藏", Tag = FavoriteCategoryToken });
 
                 foreach (string cat in _core.Commands.GetCategories())
                 {
@@ -143,6 +169,7 @@ namespace PPTShortcutMaster.AddIn.UI
             string previousSelectedId = _selected != null && _selected.Command != null ? _selected.Command.Id : null;
             string query = TxtSearch.Text != null ? TxtSearch.Text.Trim() : string.Empty;
             bool boundOnly = _category == BoundCategoryToken && query.Length == 0;
+            bool favoriteOnly = _category == FavoriteCategoryToken && query.Length == 0;
 
             _suppressEvents = true;
             try
@@ -158,7 +185,7 @@ namespace PPTShortcutMaster.AddIn.UI
                     foreach (CommandSearchHit hit in _core.Commands.Search(query, 400)) found.Add(hit.Command);
                     source = found;
                 }
-                else if (_category == AllCategoryToken || boundOnly)
+                else if (_category == AllCategoryToken || boundOnly || favoriteOnly)
                 {
                     source = _core.Commands.All;
                 }
@@ -171,6 +198,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 {
                     CommandRow row = BuildRow(c);
                     if (boundOnly && row.Binding == null) continue;
+                    if (favoriteOnly && !_core.IsFavorite(c.Id)) continue;
                     _rows.Add(row);
                     CommandList.Items.Add(row);
                 }
@@ -270,6 +298,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 ChkEnabled.IsChecked = true;
                 ChkOverrideBuiltIn.IsChecked = false;
                 ChkAllowUnverified.IsChecked = false;
+                ChkFavorite.IsChecked = false;
                 TxtConflicts.Text = "选择左侧列表中的一个命令后可编辑绑定。";
                 TxtConflicts.Foreground = System.Windows.Media.Brushes.Gray;
             }
@@ -287,8 +316,10 @@ namespace PPTShortcutMaster.AddIn.UI
             try
             {
                 TxtCmdName.Text = c.Name + (string.IsNullOrEmpty(c.NameEn) ? string.Empty : "  (" + c.NameEn + ")");
-                TxtCmdIdLine.Text = c.Id;
-                TxtCmdExec.Text = c.ExecutionType + (string.IsNullOrEmpty(c.IdMso) ? string.Empty : "  /  idMso: " + c.IdMso);
+                TxtCmdIdLine.Text = c.Id + "  ·  来源：" + c.Source;
+                TxtCmdExec.Text = c.ExecutionType + "  /  " + CommandProviders.GetDisplayName(c.EffectiveProviderId) +
+                                  (string.IsNullOrEmpty(c.IdMso) ? string.Empty : "  /  idMso: " + c.IdMso) +
+                                  (string.IsNullOrEmpty(c.ExternalId) ? string.Empty : "  /  " + c.ExternalId);
 
                 StringBuilder status = new StringBuilder(AvailabilityText(c.Availability));
                 if (!string.IsNullOrEmpty(c.VerifiedOnVersion))
@@ -311,6 +342,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 ChkEnabled.IsChecked = b == null || b.Enabled;
                 ChkOverrideBuiltIn.IsChecked = b != null && b.OverrideBuiltIn;
                 ChkAllowUnverified.IsChecked = b != null && b.AllowUnverified;
+                ChkFavorite.IsChecked = _core.IsFavorite(c.Id);
             }
             finally { _suppressEvents = false; }
 
@@ -385,6 +417,15 @@ namespace PPTShortcutMaster.AddIn.UI
         {
             if (_suppressEvents) return;
             RunConflictCheck();
+        }
+
+        private void Favorite_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_suppressEvents || _selected == null || _selected.Command == null) return;
+            _core.SetFavorite(_selected.Command.Id, ChkFavorite.IsChecked == true);
+            RefreshCommandList();
+            RefreshExternalCommands();
+            Info(ChkFavorite.IsChecked == true ? "已收藏该命令。" : "已取消收藏。");
         }
 
         // ================= 应用 / 移除 =================
@@ -482,6 +523,336 @@ namespace PPTShortcutMaster.AddIn.UI
                 UpdateStatus();
                 Info("已移除绑定 " + key + "。");
             }
+        }
+
+        // ================= 外部命令管理器（2.0 规划 §9）=================
+
+        private void RefreshExternalCommands()
+        {
+            // InitializeComponent() 期间控件事件可能先于构造函数体触发，
+            // 此时 _core 还是 null；直接返回，等 Loaded 里再刷新。
+            if (_core == null || TxtExtSearch == null) return;
+            string query = (TxtExtSearch.Text ?? string.Empty).Trim();
+            string kind = SelectedExternalKind();
+            bool favoriteOnly = ChkExtFavoriteOnly != null && ChkExtFavoriteOnly.IsChecked == true;
+            string queryLower = query.ToLowerInvariant();
+
+            _externalRows.Clear();
+            ExternalList.Items.Clear();
+
+            foreach (CommandDefinition c in _core.Commands.All)
+            {
+                if (!_core.External.Contains(c.Id)) continue;
+                string k = ExternalKindOf(c);
+                if (k == null) continue;
+                if (kind != "all" && kind != k) continue;
+                if (favoriteOnly && !_core.IsFavorite(c.Id)) continue;
+
+                if (query.Length > 0)
+                {
+                    string haystack = ((c.Name ?? string.Empty) + " " + (c.Id ?? string.Empty) + " " +
+                                       (c.ExternalId ?? string.Empty) + " " + (c.Description ?? string.Empty))
+                        .ToLowerInvariant();
+                    if (haystack.IndexOf(queryLower, StringComparison.Ordinal) < 0) continue;
+                }
+
+                ExternalCommandRow row = new ExternalCommandRow();
+                row.Command = c;
+                row.CommandId = c.Id;
+                row.Kind = k;
+                row.DisplayName = c.Name;
+                row.KindText = k == "qat" ? "QAT" : (k == "com" ? "COM" : "自定义组合");
+                row.ExternalText = DescribeExternal(c, k);
+                ShortcutBinding b = FindBinding(c.Id);
+                row.KeyText = b != null ? b.Key : "未绑定";
+                row.EnabledText = c.IsEnabled ? "是" : "否";
+                row.ValidationText = DescribeExternalValidation(c, k);
+                _externalRows.Add(row);
+                ExternalList.Items.Add(row);
+            }
+
+            if (ExternalList.SelectedItem == null) TxtExtInfo.Text = "—";
+            UpdateStatus();
+        }
+
+        private string SelectedExternalKind()
+        {
+            ComboBoxItem item = CmbExtKind != null ? CmbExtKind.SelectedItem as ComboBoxItem : null;
+            return item != null && item.Tag != null ? item.Tag.ToString() : "all";
+        }
+
+        private static string ExternalKindOf(CommandDefinition c)
+        {
+            if (c == null) return null;
+            if (c.Source == CommandSource.ThirdParty)
+                return c.EffectiveProviderId == CommandProviders.Qat ? "qat" : "com";
+            if (c.Source == CommandSource.UserDefined && c.ExecutionType == ExecutionType.Composite) return "user";
+            return null;
+        }
+
+        private string DescribeExternal(CommandDefinition c, string kind)
+        {
+            if (kind == "qat")
+            {
+                QatCommandConfig cfg = _core.External.FindQat(c.Id);
+                if (cfg != null)
+                    return "KeyTip " + QatCommandConfig.NormalizeKeyTip(cfg.KeyTip) +
+                           (string.IsNullOrEmpty(cfg.ExpectedLabel) ? string.Empty : " → " + cfg.ExpectedLabel);
+                return c.ExternalId ?? "—";
+            }
+            if (kind == "com")
+            {
+                ComCommandConfig cfg = _core.External.FindCom(c.Id);
+                return cfg != null ? cfg.ProgId + "." + cfg.MethodName : (c.ExternalId ?? "—");
+            }
+            UserCompositeCommandConfig user = _core.External.FindUser(c.Id);
+            return user != null ? string.Join(" → ", user.Steps.ToArray()) : "—";
+        }
+
+        private string DescribeExternalValidation(CommandDefinition c, string kind)
+        {
+            string message = null;
+            if (kind == "qat")
+            {
+                QatCommandConfig cfg = _core.External.FindQat(c.Id);
+                if (cfg != null) message = cfg.LastValidationMessage;
+            }
+            else if (kind == "com")
+            {
+                ComCommandConfig cfg = _core.External.FindCom(c.Id);
+                if (cfg != null) message = cfg.LastValidationMessage;
+            }
+            if (!string.IsNullOrEmpty(message)) return message;
+            return c.Source == CommandSource.ThirdParty ? "尚未验证（请点验证/测试执行）" : "组合命令";
+        }
+
+        private ExternalCommandRow SelectedExternalRow()
+        {
+            return ExternalList.SelectedItem as ExternalCommandRow;
+        }
+
+        private void ExternalList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            TxtExtInfo.Text = row != null
+                ? row.DisplayName + "  ·  " + CommandProviders.GetDisplayName(row.Command.EffectiveProviderId) +
+                  "  ·  " + row.CommandId
+                : "—";
+        }
+
+        private void CmbExtKind_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            RefreshExternalCommands();
+        }
+
+        private void ExtFilter_Changed(object sender, RoutedEventArgs e)
+        {
+            RefreshExternalCommands();
+        }
+
+        private void TxtExtSearch_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            RefreshExternalCommands();
+        }
+
+        private void BtnRefreshExternal_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                _core.ReloadCommands();
+                LoadCategories();
+                RefreshCommandList();
+                RefreshExternalCommands();
+                UpdateStatus();
+                Info("外部命令已重新加载。");
+            }
+            catch (Exception ex) { Error("重新加载外部命令失败：" + ex.Message); }
+        }
+
+        private void BtnAddQat_Click(object sender, RoutedEventArgs e)
+        {
+            OpenExternalDialog(ExternalCommandKind.Qat, null);
+        }
+
+        private void BtnAddCom_Click(object sender, RoutedEventArgs e)
+        {
+            OpenExternalDialog(ExternalCommandKind.Com, null);
+        }
+
+        private void BtnAddUser_Click(object sender, RoutedEventArgs e)
+        {
+            OpenExternalDialog(ExternalCommandKind.UserComposite, null);
+        }
+
+        private void BtnEditExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+            ExternalCommandKind kind = row.Kind == "qat" ? ExternalCommandKind.Qat
+                : (row.Kind == "com" ? ExternalCommandKind.Com : ExternalCommandKind.UserComposite);
+            OpenExternalDialog(kind, row.CommandId);
+        }
+
+        /// <summary>把外部命令带到「命令库与映射」页，直接录入快捷键。</summary>
+        private void BtnBindExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+
+            Tabs.SelectedItem = TabCommands;
+            _category = AllCategoryToken;
+            CategoryList.SelectedIndex = 0;
+            TxtSearch.Text = row.CommandId;
+            RefreshCommandList();
+
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                if (_rows[i].Command != null &&
+                    string.Equals(_rows[i].Command.Id, row.CommandId, StringComparison.OrdinalIgnoreCase))
+                {
+                    CommandList.SelectedIndex = i;
+                    CommandList.ScrollIntoView(_rows[i]);
+                    break;
+                }
+            }
+            Info("已定位到命令「" + row.DisplayName + "」，在右侧录入快捷键后点应用。");
+        }
+
+        private void ExternalList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            BtnEditExternal_Click(sender, e);
+        }
+
+        private void OpenExternalDialog(ExternalCommandKind kind, string commandId)
+        {
+            try
+            {
+                ExternalCommandDialog dlg = new ExternalCommandDialog(_core, _dispatcher, kind, commandId);
+                dlg.Owner = this;
+                if (dlg.ShowDialog() != true) return;
+
+                LoadCategories();
+                RefreshCommandList();
+                RefreshExternalCommands();
+                RefreshCheatsheet();
+                UpdateStatus();
+                Info("外部命令已保存并立即生效。");
+            }
+            catch (Exception ex)
+            {
+                LogService.Instance.Error(LogSource, "打开外部命令对话框失败", ex);
+                Error("打开外部命令对话框失败：" + ex.Message);
+            }
+        }
+
+        private void BtnValidateExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+
+            CommandValidationResult result = _dispatcher.Executor.Validate(
+                row.Command, CommandContext.FromSnapshot(_dispatcher.Tracker.Current));
+            string text = (result.Ok ? (result.Skipped ? "验证跳过：" : "验证通过：") : "验证失败：") + result.Message;
+            TxtExtInfo.Text = text;
+            Info(text);
+            if (!result.Ok) MessageBox.Show(this, text, "验证结果", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        private void BtnTestExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+
+            CommandContext context = CommandContext.FromSnapshot(_dispatcher.Tracker.Current);
+            CommandValidationResult validation = _dispatcher.Executor.Validate(row.Command, context);
+            if (!validation.Ok)
+            {
+                Error("测试前验证失败：" + validation.Message);
+                return;
+            }
+            if (MessageBox.Show(this,
+                    "将真正执行一次「" + row.DisplayName + "」。\r\n\r\n" +
+                    (validation.Skipped ? "（" + validation.Message + "）\r\n\r\n" : string.Empty) +
+                    "请确认当前 PowerPoint 处于可操作状态。继续？",
+                    "测试执行", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+            CommandExecutionResult result = _dispatcher.Executor.ExecuteCore(row.Command, context);
+            string text = (result.Success ? "执行成功：" : "执行失败：") + result.Message +
+                          "\r\nProvider：" + result.ProviderId + "，耗时 " + result.ElapsedMs + "ms";
+            TxtExtInfo.Text = (result.Success ? "成功：" : "失败：") + result.Message;
+            LogService.Instance.Info(LogSource, "测试外部命令 " + row.CommandId + "：" + result);
+            MessageBox.Show(this, text, "测试执行结果", MessageBoxButton.OK,
+                result.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            RefreshExternalCommands();
+        }
+
+        private void BtnToggleExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+
+            try
+            {
+                if (row.Kind == "qat")
+                {
+                    QatCommandConfig cfg = _core.External.FindQat(row.CommandId);
+                    if (cfg == null) return;
+                    cfg.Enabled = !cfg.Enabled;
+                    _core.SaveQatCommand(cfg);
+                }
+                else if (row.Kind == "com")
+                {
+                    ComCommandConfig cfg = _core.External.FindCom(row.CommandId);
+                    if (cfg == null) return;
+                    cfg.Enabled = !cfg.Enabled;
+                    _core.SaveComCommand(cfg);
+                }
+                else
+                {
+                    UserCompositeCommandConfig cfg = _core.External.FindUser(row.CommandId);
+                    if (cfg == null) return;
+                    cfg.Enabled = !cfg.Enabled;
+                    _core.SaveUserCommand(cfg);
+                }
+                RefreshExternalCommands();
+                RefreshCommandList();
+                UpdateStatus();
+            }
+            catch (Exception ex) { Error("切换启用状态失败：" + ex.Message); }
+        }
+
+        private void BtnFavoriteExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+            bool favorite = !_core.IsFavorite(row.CommandId);
+            _core.SetFavorite(row.CommandId, favorite);
+            RefreshExternalCommands();
+            Info(favorite ? "已加入收藏。" : "已取消收藏。");
+        }
+
+        private void BtnDeleteExternal_Click(object sender, RoutedEventArgs e)
+        {
+            ExternalCommandRow row = SelectedExternalRow();
+            if (row == null) { Info("请先选择一条外部命令。"); return; }
+            if (MessageBox.Show(this,
+                    "确定删除外部命令「" + row.DisplayName + "」？\r\n\r\n" +
+                    "已有快捷键绑定会保留但变成「命令不存在」，可稍后在命令库中修复。",
+                    "删除确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+            try
+            {
+                if (_core.RemoveExternalCommand(row.CommandId))
+                {
+                    RefreshExternalCommands();
+                    RefreshCommandList();
+                    LoadCategories();
+                    UpdateStatus();
+                    Info("已删除外部命令。");
+                }
+                else Error("删除失败：没有找到该命令。");
+            }
+            catch (Exception ex) { Error("删除外部命令失败：" + ex.Message); }
         }
 
         // ================= 方案管理 =================
@@ -836,6 +1207,11 @@ namespace PPTShortcutMaster.AddIn.UI
                     _core.Commands.CountByAvailability(Availability.Unverified),
                     _core.Commands.CountByAvailability(Availability.Unsupported)));
                 sb.AppendLine("内部重复映射：" + _core.DetectInternalConflicts().Count + " 组");
+                sb.AppendLine("外部命令：" + _core.External.DescribeCounts());
+                sb.AppendLine("外部命令文件：" + _core.External.FilePath);
+                if (_core.LastMigration != null) sb.AppendLine("配置迁移：" + _core.LastMigration);
+                ConfigValidationReport report = _core.ValidateConfig();
+                sb.AppendLine("配置校验：" + (report.IsClean ? "通过" : report.Describe()));
             }
             sb.AppendLine();
             if (_dispatcher != null) sb.AppendLine(_dispatcher.GetDiagnostics());

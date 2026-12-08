@@ -137,6 +137,9 @@
 
                 <CheckBox x:Name="ChkEnabled" Content="启用此映射" Margin="0,10,0,0"
                           Checked="BindingOption_Changed" Unchecked="BindingOption_Changed" />
+                <CheckBox x:Name="ChkFavorite" Content="收藏此命令" Margin="0,4,0,0"
+                          Checked="Favorite_Changed" Unchecked="Favorite_Changed"
+                          ToolTip="收藏后可在左侧「★ 收藏」分类快速找到（2.0）" />
                 <CheckBox x:Name="ChkOverrideBuiltIn" Margin="0,4,0,0"
                           Checked="BindingOption_Changed" Unchecked="BindingOption_Changed"
                           Content="确认覆盖 PowerPoint 原生快捷键"
@@ -158,6 +161,70 @@
                 </StackPanel>
               </StackPanel>
             </ScrollViewer>
+          </Border>
+        </Grid>
+      </TabItem>
+
+      <!--外部命令管理器（2.0）-->
+      <TabItem Header="外部命令（2.0）" x:Name="TabExternal">
+        <Grid Margin="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+              <TextBlock Text="搜索：" VerticalAlignment="Center" Margin="0,0,4,0" />
+              <TextBox x:Name="TxtExtSearch" Width="180" VerticalContentAlignment="Center"
+                       TextChanged="TxtExtSearch_TextChanged"
+                       ToolTip="按名称、命令 ID、KeyTip、ProgID、方法名搜索" />
+              <ComboBox x:Name="CmbExtKind" Width="130" Margin="8,0,0,0" VerticalContentAlignment="Center"
+                        SelectionChanged="CmbExtKind_SelectionChanged">
+                <ComboBoxItem Content="全部类型" Tag="all" />
+                <ComboBoxItem Content="第三方 QAT" Tag="qat" />
+                <ComboBoxItem Content="第三方 COM" Tag="com" />
+                <ComboBoxItem Content="自定义组合" Tag="user" />
+              </ComboBox>
+              <CheckBox x:Name="ChkExtFavoriteOnly" Content="仅收藏" Margin="10,0,0,0"
+                        VerticalAlignment="Center"
+                        Checked="ExtFilter_Changed" Unchecked="ExtFilter_Changed" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button Content="添加 QAT 按钮" Click="BtnAddQat_Click" />
+              <Button Content="添加 COM 命令" Click="BtnAddCom_Click" />
+              <Button Content="添加组合命令" Click="BtnAddUser_Click" />
+            </StackPanel>
+          </DockPanel>
+
+          <ListView Grid.Row="1" x:Name="ExternalList" SelectionChanged="ExternalList_SelectionChanged"
+                    MouseDoubleClick="ExternalList_MouseDoubleClick">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="名称" Width="180" DisplayMemberBinding="{Binding DisplayName}" />
+                <GridViewColumn Header="类型" Width="95" DisplayMemberBinding="{Binding KindText}" />
+                <GridViewColumn Header="标识 / 步骤" Width="190" DisplayMemberBinding="{Binding ExternalText}" />
+                <GridViewColumn Header="快捷键" Width="120" DisplayMemberBinding="{Binding KeyText}" />
+                <GridViewColumn Header="启用" Width="46" DisplayMemberBinding="{Binding EnabledText}" />
+                <GridViewColumn Header="最近验证" Width="210" DisplayMemberBinding="{Binding ValidationText}" />
+              </GridView>
+            </ListView.View>
+          </ListView>
+
+          <Border Grid.Row="2" BorderBrush="#DDD" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+            <StackPanel Orientation="Horizontal">
+              <Button Content="编辑" Click="BtnEditExternal_Click" />
+              <Button Content="录入快捷键" Click="BtnBindExternal_Click" />
+              <Button Content="验证" Click="BtnValidateExternal_Click" />
+              <Button Content="测试执行" Click="BtnTestExternal_Click" />
+              <Button Content="启用 / 禁用" Click="BtnToggleExternal_Click" />
+              <Button Content="收藏 / 取消" Click="BtnFavoriteExternal_Click" />
+              <Button Content="删除" Click="BtnDeleteExternal_Click" />
+              <Button Content="刷新" Click="BtnRefreshExternal_Click" />
+              <TextBlock x:Name="TxtExtInfo" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#666"
+                         TextTrimming="CharacterEllipsis" MaxWidth="430" Text="—" />
+            </StackPanel>
           </Border>
         </Grid>
       </TabItem>

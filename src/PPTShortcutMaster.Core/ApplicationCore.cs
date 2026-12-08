@@ -7,6 +7,7 @@ using PPTShortcutMaster.Core.Commands;
 using PPTShortcutMaster.Core.Config;
 using PPTShortcutMaster.Core.Conflicts;
 using PPTShortcutMaster.Core.Context;
+using PPTShortcutMaster.Core.External;
 using PPTShortcutMaster.Core.Json;
 using PPTShortcutMaster.Core.Keyboard;
 using PPTShortcutMaster.Core.Logging;
@@ -15,11 +16,14 @@ using PPTShortcutMaster.Core.Shortcuts;
 namespace PPTShortcutMaster.Core
 {
     /// <summary>
-    /// 插件核心门面：命令库 + 全局设置 + 方案 + 匹配器。
+    /// 插件核心门面：命令库 + 全局设置 + 方案 + 匹配器 + 外部命令库。
     ///
     /// 分层约束（规划 §15 核心架构原则）：本类不引用任何 Office/Win32 类型，
     /// 因此可以脱离 PowerPoint 单元测试；快捷键引擎、命令引擎、排版引擎互不依赖。
     /// 宿主（COM 加载项）负责把 Win32 键盘事件与 PowerPoint COM 上下文接进来。
+    ///
+    /// 2.0 新增：统一命令目录（内置 + Office + 第三方 + 用户自定义）、外部命令库、
+    /// 配置迁移/校验、冲突策略与收藏。执行由 Office 层的 ProviderRegistry 完成。
     /// </summary>
     public sealed class ApplicationCore
     {
@@ -27,8 +31,13 @@ namespace PPTShortcutMaster.Core
 
         private readonly ConfigStore _store = new ConfigStore();
         private readonly CommandRegistry _commands = new CommandRegistry();
+        private readonly ExternalCommandStore _external = new ExternalCommandStore();
         private readonly ShortcutMatcher _matcher;
+        private readonly ConfigMigrator _migrator = new ConfigMigrator();
+        private readonly ConflictManager _conflictManager;
 
+        private CommandCatalog _catalog;
+        private CommandResolver _resolver;
         private AppSettings _settings;
         private ProfileSet _profiles;
         private Profile _active;
@@ -37,18 +46,31 @@ namespace PPTShortcutMaster.Core
         public ApplicationCore()
         {
             _matcher = new ShortcutMatcher(_commands);
+            _conflictManager = new ConflictManager(_commands);
+            _catalog = new CommandCatalog(_commands, GetFavoriteIds, SetFavoriteInternal);
+            _resolver = new CommandResolver(_commands);
+
             _store.Warning += Store_Warning;
+            _external.Warning += Store_Warning;
+            _migrator.Warning += Store_Warning;
         }
 
         // ---------- 对外暴露 ----------
 
         public CommandRegistry Commands { get { return _commands; } }
+        public CommandCatalog Catalog { get { return _catalog; } }
+        public CommandResolver Resolver { get { return _resolver; } }
+        public ExternalCommandStore External { get { return _external; } }
         public ShortcutMatcher Matcher { get { return _matcher; } }
         public ConfigStore Store { get { return _store; } }
+        public ConflictManager Conflicts { get { return _conflictManager; } }
 
         public AppSettings Settings { get { return _settings; } }
         public ProfileSet Profiles { get { return _profiles; } }
         public Profile ActiveProfile { get { return _active; } }
+
+        /// <summary>最近一次配置迁移结果，供加载报告显示。</summary>
+        public ConfigMigrationResult LastMigration { get; private set; }
 
         /// <summary>监听是否被用户暂停（FR-014）。</summary>
         public bool IsPaused
@@ -101,9 +123,23 @@ namespace PPTShortcutMaster.Core
                     JsonObject seed = new JsonObject();
                     seed.Set("_comment",
                         "在此文件中添加自定义命令；插件升级不会覆盖它。字段结构同 commands.json。");
-                    seed.Set("version", CommandCatalogFormat.CurrentVersion);
+                    seed.Set("version", 2);
+                    seed.Set("schemaVersion", 2);
                     seed.Set("commands", new JsonArray());
                     ConfigStore.WriteAtomic(AppPaths.UserCommandsFile, JsonWriter.Write(seed, true));
+                }
+
+                if (!File.Exists(AppPaths.ExternalCommandsFile))
+                {
+                    JsonObject seed = new JsonObject();
+                    seed.Set("schemaVersion", ExternalCommandStore.CurrentSchemaVersion);
+                    seed.Set("version", ExternalCommandStore.CurrentSchemaVersion);
+                    seed.Set("_comment",
+                        "由命令管理器维护：qat = 第三方快速访问工具栏按钮，com = 第三方 COM 自动化，userCommands = 自定义组合命令。");
+                    seed.Set("qat", new JsonArray());
+                    seed.Set("com", new JsonArray());
+                    seed.Set("userCommands", new JsonArray());
+                    ConfigStore.WriteAtomic(AppPaths.ExternalCommandsFile, JsonWriter.Write(seed, true));
                 }
             }
             catch (Exception ex)
@@ -112,7 +148,7 @@ namespace PPTShortcutMaster.Core
             }
         }
 
-        /// <summary>构建命令库：内嵌基础库 → 用户自定义命令 → 扫描工具验证结果。</summary>
+        /// <summary>构建命令库：内嵌基础库 → 用户自定义命令 → 扫描工具验证结果 → 外部命令库。</summary>
         public void LoadCommandCatalog()
         {
             _commands.Clear();
@@ -139,14 +175,37 @@ namespace PPTShortcutMaster.Core
 
             MergeOverlayFile(AppPaths.UserCommandsFile, "用户自定义命令");
             MergeOverlayFile(AppPaths.VerificationFile, "命令验证结果");
+            MergeExternalCommands();
 
             LogService.Instance.Info(LogSource, string.Format(CultureInfo.InvariantCulture,
-                "命令库加载完成：共 {0} 条（Verified {1} / Conditional {2} / Unverified {3} / Unsupported {4}）",
+                "命令库加载完成：共 {0} 条（Verified {1} / Conditional {2} / Unverified {3} / Unsupported {4}）；{5}",
                 _commands.Count,
                 _commands.CountByAvailability(Availability.Verified),
                 _commands.CountByAvailability(Availability.Conditional),
                 _commands.CountByAvailability(Availability.Unverified),
-                _commands.CountByAvailability(Availability.Unsupported)));
+                _commands.CountByAvailability(Availability.Unsupported),
+                _external.DescribeCounts()));
+        }
+
+        /// <summary>加载并合并外部命令库。必须在基础命令库加载之后调用。</summary>
+        private void MergeExternalCommands()
+        {
+            _external.Load();
+            int merged = 0;
+            foreach (CommandDefinition c in _external.ToCommandDefinitions())
+            {
+                if (c == null || string.IsNullOrWhiteSpace(c.Id)) continue;
+                if (_commands.Contains(c.Id))
+                {
+                    LogService.Instance.Warning(LogSource,
+                        "外部命令 ID 与内置命令冲突，已跳过：" + c.Id + "（" + c.Name + "）");
+                    continue;
+                }
+                _commands.AddOrReplace(c);
+                merged++;
+            }
+            if (merged > 0)
+                LogService.Instance.Info(LogSource, "外部命令库合并 " + merged + " 条（" + _external.FilePath + "）");
         }
 
         private void MergeOverlayFile(string path, string label)
@@ -199,6 +258,21 @@ namespace PPTShortcutMaster.Core
                 _settings.ActiveProfileId = _active.Id;
             }
 
+            // 2.0 配置迁移（schemaVersion 1 → 2）：先备份，失败自动回滚。
+            // 放在设置/方案/外部命令都已读入之后，避免迁移器重复解析文件。
+            try
+            {
+                LastMigration = _migrator.Migrate(_store, _settings, _profiles, _external, false);
+                LogService.Instance.Info(LogSource, LastMigration.ToString());
+            }
+            catch (Exception ex)
+            {
+                // 迁移失败不阻塞启动：旧配置仍然可用，但明确记录并提示用户。
+                LogService.Instance.Error(LogSource, "配置迁移失败，继续使用原配置。", ex);
+            }
+
+            ApplyFavorites();
+
             _paused = _settings.StartPaused;
             ApplyRuntimeState();
             ReportBindingHealth();
@@ -206,6 +280,11 @@ namespace PPTShortcutMaster.Core
             LogService.Instance.Info(LogSource, string.Format(CultureInfo.InvariantCulture,
                 "配置加载完成，当前方案：{0}（{1}），映射 {2} 条，监听{3}",
                 _active.Name, _active.Id, _active.Shortcuts.Count, _paused ? "已暂停" : "已启用"));
+
+            // 配置校验只报告，不修改用户数据（规划 §8.4）
+            ConfigValidationReport report = ValidateConfig();
+            if (!report.IsClean)
+                LogService.Instance.Warning(LogSource, report.Describe());
         }
 
         /// <summary>把设置与当前方案推送到匹配器（不写盘）。</summary>
@@ -218,29 +297,139 @@ namespace PPTShortcutMaster.Core
                 AllowCommandsWhileEditingText = _settings.AllowCommandsWhileEditingText
             };
             _matcher.Rebuild(_active != null ? _active.Shortcuts : null);
+            if (_conflictManager != null)
+                _conflictManager.AllowSingleKeyShortcuts = _settings != null && _settings.AllowSingleKeyShortcuts;
         }
 
         /// <summary>统计并记录无效映射（规划 §8.4：无法识别的命令 ID 保留配置但标记为不可用）。</summary>
         public void ReportBindingHealth()
         {
             if (_active == null) return;
-            int badKey = 0, unknownCommand = 0, unbindable = 0;
+            int badKey = 0, unknownCommand = 0, unbindable = 0, disabled = 0;
             foreach (ShortcutBinding b in _active.Shortcuts)
             {
                 if (b == null) continue;
                 if (!b.HasValidChord) { badKey++; continue; }
                 CommandDefinition c = _commands.Get(b.CommandId);
                 if (c == null) unknownCommand++;
+                else if (!c.IsEnabled) disabled++;
                 else if (c.Availability == Availability.Unsupported ||
                          (c.Availability == Availability.Unverified && !b.AllowUnverified && !_settings.AllowUnverifiedCommands))
                     unbindable++;
             }
-            if (badKey + unknownCommand + unbindable > 0)
+            if (badKey + unknownCommand + unbindable + disabled > 0)
             {
                 LogService.Instance.Warning(LogSource, string.Format(CultureInfo.InvariantCulture,
-                    "方案中存在不可用映射：快捷键格式错误 {0} 条，命令不存在 {1} 条，命令未验证或不支持 {2} 条。",
-                    badKey, unknownCommand, unbindable));
+                    "方案中存在不可用映射：快捷键格式错误 {0} 条，命令不存在 {1} 条，命令未验证或不支持 {2} 条，命令已禁用 {3} 条。",
+                    badKey, unknownCommand, unbindable, disabled));
             }
+        }
+
+        // ---------- 收藏（2.0 规划 §9）----------
+
+        private IReadOnlyCollection<string> GetFavoriteIds()
+        {
+            if (_settings == null || _settings.FavoriteCommandIds == null)
+                return new List<string>();
+            return _settings.FavoriteCommandIds;
+        }
+
+        private void SetFavoriteInternal(string commandId, bool favorite)
+        {
+            if (_settings == null || string.IsNullOrEmpty(commandId)) return;
+            if (_settings.FavoriteCommandIds == null) _settings.FavoriteCommandIds = new List<string>();
+            _settings.FavoriteCommandIds.RemoveAll(delegate(string id)
+            {
+                return string.Equals(id, commandId, StringComparison.OrdinalIgnoreCase);
+            });
+            if (favorite) _settings.FavoriteCommandIds.Add(commandId);
+
+            CommandDefinition c = _commands.Get(commandId);
+            if (c != null) c.IsFavorite = favorite;
+            _store.SaveSettings(_settings);
+        }
+
+        public bool IsFavorite(string commandId)
+        {
+            return _catalog != null && _catalog.IsFavorite(commandId);
+        }
+
+        public void SetFavorite(string commandId, bool favorite)
+        {
+            SetFavoriteInternal(commandId, favorite);
+            OnConfigurationChanged();
+        }
+
+        private void ApplyFavorites()
+        {
+            if (_settings == null) return;
+            HashSet<string> favs = new HashSet<string>(
+                _settings.FavoriteCommandIds ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            int missing = 0;
+            foreach (CommandDefinition c in _commands.All)
+            {
+                c.IsFavorite = favs.Contains(c.Id);
+                if (c.IsFavorite) favs.Remove(c.Id);
+            }
+            // 收藏列表里剩下的 ID 已不存在（第三方命令被删/命令库升级），只提示不删除
+            if (favs.Count > 0)
+            {
+                missing = favs.Count;
+                LogService.Instance.Info(LogSource,
+                    "有 " + missing + " 个收藏命令当前不存在（配置已保留）。");
+            }
+        }
+
+        // ---------- 外部命令管理（2.0 规划 §9）----------
+
+        /// <summary>新增/更新 QAT 命令并立即生效。</summary>
+        public QatCommandConfig SaveQatCommand(QatCommandConfig config)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            QatCommandConfig saved = _external.UpsertQat(config);
+            SaveExternalAndReload();
+            return saved;
+        }
+
+        public ComCommandConfig SaveComCommand(ComCommandConfig config)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            ComCommandConfig saved = _external.UpsertCom(config);
+            SaveExternalAndReload();
+            return saved;
+        }
+
+        public UserCompositeCommandConfig SaveUserCommand(UserCompositeCommandConfig config)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            UserCompositeCommandConfig saved = _external.UpsertUser(config);
+            SaveExternalAndReload();
+            return saved;
+        }
+
+        public bool RemoveExternalCommand(string commandId)
+        {
+            if (string.IsNullOrWhiteSpace(commandId)) return false;
+            bool removed = _external.Remove(commandId);
+            if (!removed) return false;
+            SaveExternalAndReload();
+            return true;
+        }
+
+        private void SaveExternalAndReload()
+        {
+            _external.Save(_settings != null ? _settings.KeepBackups : 20);
+            ReloadCommands();
+            OnConfigurationChanged();
+        }
+
+        /// <summary>重新读取命令库（内置 + 用户 + 验证 + 外部）并重建运行时映射。</summary>
+        public void ReloadCommands()
+        {
+            LoadCommandCatalog();
+            ApplyFavorites();
+            ApplyRuntimeState();
+            ReportBindingHealth();
         }
 
         // ---------- 保存 ----------
@@ -338,18 +527,38 @@ namespace PPTShortcutMaster.Core
         /// </summary>
         public bool ValidateBinding(ShortcutBinding candidate, out List<ConflictInfo> conflicts)
         {
-            ConflictDetector detector = new ConflictDetector(_active.Shortcuts);
-            // 必须把单键开关传进去：否则即使用户在设置里开启了 allowSingleKeyShortcuts，
-            // 这里仍会按"单键一律不可绑定"判成不可覆盖的 Error，保存被拦下——
-            // 界面上录入框明明已经收到了单键，点应用却报错，看起来像是界面坏了。
-            detector.AllowSingleKeyShortcuts = _settings != null && _settings.AllowSingleKeyShortcuts;
-            conflicts = detector.Check(candidate, candidate != null ? candidate.Id : null);
-            return !ConflictDetector.HasBlockingConflict(conflicts);
+            ConflictCheckResult result = _conflictManager.Check(candidate, _active.Shortcuts,
+                candidate != null ? candidate.Id : null);
+            conflicts = result.Conflicts;
+            return !result.Blocking;
+        }
+
+        /// <summary>2.0：带策略的完整冲突检查（界面可直接显示策略影响）。</summary>
+        public ConflictCheckResult CheckConflict(ShortcutBinding candidate)
+        {
+            return _conflictManager.Check(candidate, _active.Shortcuts,
+                candidate != null ? candidate.Id : null);
         }
 
         public List<ConflictGroup> DetectInternalConflicts()
         {
             return ShortcutMatcher.DetectInternalConflicts(_active.Shortcuts);
+        }
+
+        // ---------- 配置校验 / 迁移 ----------
+
+        public ConfigValidationReport ValidateConfig()
+        {
+            return ConfigValidator.Validate(_commands, _profiles, _external);
+        }
+
+        /// <summary>强制重新执行配置迁移（界面「重新迁移配置」用）。</summary>
+        public ConfigMigrationResult MigrateConfigNow()
+        {
+            ConfigMigrationResult result = _migrator.Migrate(_store, _settings, _profiles, _external, true);
+            LastMigration = result;
+            LogService.Instance.Info(LogSource, result.ToString());
+            return result;
         }
 
         // ---------- 导入导出与恢复 ----------
@@ -377,6 +586,7 @@ namespace PPTShortcutMaster.Core
             if (_active == null && _profiles.Profiles.Count > 0) _active = _profiles.Profiles[0];
             _paused = _settings.StartPaused;
             LoadCommandCatalog();
+            ApplyFavorites();
             Save();
         }
 
@@ -384,11 +594,12 @@ namespace PPTShortcutMaster.Core
         public string GetStatusSummary()
         {
             return string.Format(CultureInfo.InvariantCulture,
-                "方案：{0} | 映射：{1} 条（启用 {2}） | 命令库：{3} 条 | 监听：{4}",
+                "方案：{0} | 映射：{1} 条（启用 {2}） | 命令库：{3} 条 | 外部命令：{4} 条 | 监听：{5}",
                 _active != null ? _active.Name : "-",
                 _active != null ? _active.Shortcuts.Count : 0,
                 CountEnabled(),
                 _commands.Count,
+                _external.Count,
                 _paused ? "已暂停" : "已启用");
         }
 

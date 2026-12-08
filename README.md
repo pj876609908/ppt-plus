@@ -1,16 +1,139 @@
 # PPT Shortcut Master
 
-Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组合映射到 PowerPoint 原生命令、插件自实现的排版命令，以及第三方插件的 QAT 按钮 / COM 自动化接口，摆脱 `Alt+1` 这类快捷访问键。
+**把 PowerPoint 和第三方插件的命令，统一成你自己的快捷键。**
 
-实现依据：[`ppt_shortcut_master.md`](ppt_shortcut_master.md)（1.x 产品规划与技术规格书）、[`PPTShortcutMaster_2.0_Architecture_Plan.md`](PPTShortcutMaster_2.0_Architecture_Plan.md)（2.0 架构升级方案）。
-2.0 升级说明与实现映射：[`docs/2.0_UPGRADE.md`](docs/2.0_UPGRADE.md)。
-2.0 冒烟 / 功能预览测试报告：[`docs/2.0_SMOKE_TEST.md`](docs/2.0_SMOKE_TEST.md)。
-第三方插件命令怎么读、怎么绑定：[`docs/THIRD_PARTY_COMMANDS.md`](docs/THIRD_PARTY_COMMANDS.md)。
-架构决策与偏离说明：[`docs/IMPLEMENTATION_NOTES.md`](docs/IMPLEMENTATION_NOTES.md)。
+做 PPT 时，最烦的往往不是排版，而是找按钮：
+Office 原生命令散在一个个选项卡里，iSlide / LvyhTools 的功能又各有一套入口，
+好不容易记住一个，换台电脑、换个插件版本，又没了。
+
+PPT Shortcut Master 把这些命令收进一个命令库：
+**搜索 → 绑定 → 按键执行**。原生功能、插件内置排版、第三方 QAT / COM / 功能区按钮，
+都用同一套快捷键管理。
+
+<p align="center">
+  <a href="https://github.com/pj876609908/ppt-plus/releases/download/v2.0.3/PPTShortcutMaster-2.0.3.0-x64.msi"><strong>⬇ 下载 2.0.3 安装包</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#30-秒上手">30 秒上手</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/pj876609908/ppt-plus/issues/new?template=feature_request.yml">提需求 / 许愿</a>
+</p>
+
+![Release](https://img.shields.io/badge/Release-2.0.3-2ea44f?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)
+![Office](https://img.shields.io/badge/Office-365%20%2F%202024-D83B01?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-274%20passing-brightgreen?style=flat-square)
+![Downloads](https://img.shields.io/github/downloads/pj876609908/ppt-plus/total?style=flat-square)
 
 ---
 
-## 2.0 升级（当前版本 2.0.3）
+## 你是否也这样用 PowerPoint？
+
+- **按钮永远找不到**：插入一个图示，要在「插入 → 图示 → 插件 → 库 → 分类」里点四五下。
+- **好用的插件没快捷键**：iSlide、LvyhTools 里最常用的功能，只能鼠标点，键盘党很难受。
+- **快捷键太碎**：Office 只允许少量自定义，剩下的只能记 `Alt+1`、`Alt+2` 这类访问键。
+- **换台电脑就丢**：辛苦调好的快捷键，重装系统、换电脑后又要重来一遍。
+- **冲突没人管**：自定义快捷键和插件、输入法、Office 默认键打架，只能自己试。
+
+如果中了两条以上，这个工具就是给你做的。
+
+---
+
+## 它到底能解决什么？
+
+| 你想要的 | PPT Shortcut Master 怎么做 |
+| :--- | :--- |
+| **一个键执行常用命令** | 原生 Office 命令、插件内置排版命令、第三方 QAT / COM / 功能区按钮，统一成同一套快捷键 |
+| **不用记入口** | 命令管理器支持搜索、分类、收藏、启用/禁用；常用命令排在前面 |
+| **第三方插件也能绑** | 切到插件选项卡 →「扫描当前选项卡」，把可见按钮变成可绑定命令；不需要按钮在 QAT，也不要求插件公开 COM |
+| **先看清插件有什么** | 「插件 Ribbon 清单」直接读 DLL 里的 Ribbon XML：控件 ID、角色、功能说明、子菜单、SplitButton 上下半一次列出 |
+| **冲突可控** | PassThrough / Replace / Contextual 三种策略；按当前上下文决定放行、替换还是只在特定状态生效 |
+| **配置不丢** | schema 2 配置迁移、迁移前自动备份、失败回滚、JSON 完整性校验与冲突报告 |
+| **出问题能查** | 结构化日志、命令验证、测试执行、`tools\verify.ps1` 分层自检 |
+
+它不是“再记一套快捷键”，而是把 **PowerPoint 里常用、能定位的命令**，收进一个你能搜索、能改键、能带走的命令库。
+
+---
+
+## 30 秒上手
+
+### 1. 安装
+
+下载并双击 [`PPTShortcutMaster-2.0.3.0-x64.msi`](https://github.com/pj876609908/ppt-plus/releases/download/v2.0.3/PPTShortcutMaster-2.0.3.0-x64.msi)，
+按提示安装（per-machine，需要管理员权限），然后**重启 PowerPoint**。
+
+> 一个安装包同时覆盖 32 位与 64 位 Office；配置在 `%AppData%\PPTShortcutMaster`，升级不会删除。
+
+### 2. 绑第一个快捷键
+
+1. PowerPoint 功能区 →「**快捷键**」→「**命令管理器**」。
+2. 搜索你常用的命令，例如“对齐”“导出”“字体”。
+3. 选中命令 →「**录入快捷键**」→ 按下组合键 →「应用」。
+4. 回到幻灯片，按键即可执行。
+
+### 3. 把第三方插件按钮也绑上
+
+1. 在 PowerPoint 里切到插件选项卡，例如 **iSlide**。
+2. 打开「快捷键设置」→「**外部命令（2.0）**」。
+3. 点「**扫描当前选项卡**」。
+4. 选中扫描出的按钮 →「录入快捷键」→ 应用。
+
+之后按键，工具会自动切到对应选项卡、找到按钮并点击，等价于你用鼠标点一下。
+
+### 4. 想看插件的子菜单 / SplitButton？
+
+打开「**插件 Ribbon 清单**」，它会直接读取本机加载项 DLL 里的 Ribbon XML，列出：
+
+- 控件 ID、角色（按钮 / 菜单 / 菜单项 / Split 上半 / Split 下半）
+- 显示名与功能说明
+- 子菜单完整路径
+- iSlide「设计工具」这类 SplitButton 的上下半分别做什么
+
+本机实测 6 个加载项、250 条控件、0 错误。清单是**只读预览**：`onAction` 是插件私有回调，不能直接调用；要执行仍用 UIA 扫描 / QAT / COM。
+
+---
+
+## 为什么不是“又一个快捷键工具”？
+
+- **统一命令模型**：`CommandDefinition` + `CommandSource` + `ProviderId`，原生命令、内置命令、第三方命令不再各走一套。
+- **Provider 隔离**：Office / Internal / Composite / QAT / COM / UIA 六个执行器，单个插件异常不会拖垮整个键盘链路。
+- **真实 PowerPoint 验证**：不是只跑单元测试；UIA 点击「iSlide / 关于」、QAT KeyTip、配置迁移都做过真机冒烟。
+- **配置可恢复**：迁移前备份、失败回滚、校验只报告不删除；不会为了“修复”悄悄清空你的绑定。
+- **边界写清楚**：哪些能自动做、哪些必须 manual，文档里直接说明，不画饼。
+
+当前 **274 个自动化测试全部通过**，Release 构建 0 警告 0 错误。
+
+---
+
+## 适合谁？
+
+- 每天都要做 PPT 的 **重度用户**：提案、汇报、课件、路演。
+- 装了 **iSlide、LvyhTools、OKPlus** 等插件，但常用功能没有快捷键的人。
+- 喜欢 **键盘流**，希望把手从鼠标上拿开的人。
+- 需要 **稳定、可迁移、可排查** 的快捷键配置，而不是一次性脚本的人。
+
+---
+
+## 想要什么功能？直接提
+
+这个工具就是按真实使用场景长出来的。你可以直接提：
+
+- 某个插件按钮扫不到、点了没反应；
+- 某个命令希望有快捷键；
+- 想要新的冲突策略、导入导出、按方案切换；
+- 界面、交互、文档建议；
+- 或者只是“我希望一键完成 XX”。
+
+👉 **[提交功能需求 / 许愿](https://github.com/pj876609908/ppt-plus/issues/new?template=feature_request.yml)**
+
+写清楚 **使用场景 + 期望怎么操作** 就够，不需要懂技术实现。被采纳的需求会进入后续版本；也欢迎在 Issue 里补充场景、投票。
+
+遇到 bug 请走 **[问题反馈](https://github.com/pj876609908/ppt-plus/issues/new?template=bug_report.yml)**，附上版本、PowerPoint 版本和日志末尾，定位会快很多。
+
+如果这个工具帮你省下了时间，欢迎点一个 ⭐ **Star**，让更多做 PPT 的人看到。
+
+---
+
+## 完整能力清单（2.0.3）
 
 2.0 把插件从「快捷键管理工具」升级为「统一命令管理平台」。原有 1.x 的三项目分层、命令库、快捷键方案与配置**全部保留**，在此基础上新增：
 
@@ -31,6 +154,15 @@ Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组
 | 配置校验 | `ConfigValidator` 只报告不删除：无效快捷键、未知命令 ID、重复绑定、失效外部命令 |
 
 > **QAT / COM / UIA 的边界（如实说明）**：Office 没有公开枚举 QAT 按钮及 KeyTip 的 API，QAT 只能做 best-effort 标签校验；第三方插件不公开 `COMAddIn.Object` 时 COM 方式不可用；UIA 只能操作当前可见的功能区按钮，菜单/溢出项需要先展开。插件不猜测任何第三方私有接口。
+
+## 技术文档与实现依据
+
+- [2.0 升级说明与实现映射](docs/2.0_UPGRADE.md)
+- [2.0 冒烟 / 功能预览测试报告](docs/2.0_SMOKE_TEST.md)
+- [第三方插件命令怎么读、怎么绑定](docs/THIRD_PARTY_COMMANDS.md)
+- [架构决策与偏离说明](docs/IMPLEMENTATION_NOTES.md)
+- [1.x 产品规划与技术规格书](ppt_shortcut_master.md)
+- [2.0 架构升级方案](PPTShortcutMaster_2.0_Architecture_Plan.md)
 
 ---
 

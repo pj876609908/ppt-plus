@@ -1,0 +1,46 @@
+name: 问题反馈
+description: 插件不出现、快捷键不生效、扫描不到按钮等问题
+title: "[问题] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先确认 PowerPoint 已重启，并尽量附上 `%AppData%\PPTShortcutMaster\Logs` 里对应的日志。
+        日志里通常已经记录了卡在哪一层，比截图更有用。
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 具体发生了什么？期望是什么？
+      placeholder: 例如：按 Ctrl+Alt+F12 没反应，日志显示找不到按钮「关于」。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 PowerPoint
+        2. 切换到 iSlide 选项卡
+        3. 按 ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PPT Shortcut Master 版本
+      placeholder: 例如 2.0.3
+    validations:
+      required: true
+  - type: input
+    id: office
+    attributes:
+      label: PowerPoint 版本
+      placeholder: 例如 Microsoft 365 16.0.20326 64 位
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: 可直接粘贴日志末尾，或拖入图片。

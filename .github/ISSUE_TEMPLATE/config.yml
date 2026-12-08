@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用文档：第三方插件命令怎么绑定
+    url: https://github.com/pj876609908/ppt-plus/blob/master/docs/THIRD_PARTY_COMMANDS.md
+    about: QAT / COM / UIA / Ribbon 清单的用法与边界
+  - name: 最新版本下载
+    url: https://github.com/pj876609908/ppt-plus/releases/latest
+    about: 安装包、更新说明与历史版本

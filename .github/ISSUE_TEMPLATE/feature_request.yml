@@ -1,0 +1,43 @@
+name: 功能需求 / 许愿
+description: 想要新增、改进或适配的功能，写清楚场景即可
+title: "[需求] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢你愿意让这个工具更好用。需求不一定要写成方案，**把真实场景讲清楚**就很有价值。
+        被采纳的需求会进入后续版本；也欢迎在 Issue 里补充场景或投票。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你遇到的使用场景
+      description: 当时在做什么 PPT？哪个步骤最烦？现在是怎么绕过去的？
+      placeholder: 例如：每次给客户做提案，都要在 iSlide 里点三层菜单加图示，想一键完成。
+    validations:
+      required: true
+  - type: textarea
+    id: expectation
+    attributes:
+      label: 你希望怎么操作
+      description: 希望按什么键、在哪个位置、看到什么结果？不用考虑技术实现。
+      placeholder: 例如：选中形状后按 Ctrl+Alt+G，直接执行「设计工具」下半菜单里的「设置」。
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: 涉及的插件 / 命令（可选）
+      description: 例如 iSlide、LvyhTools、Office 原生命令；能附控件 ID 或截图更好。
+  - type: input
+    id: version
+    attributes:
+      label: PPT Shortcut Master 版本
+      placeholder: 例如 2.0.3
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: 是否愿意参与验证
+      options:
+        - label: 愿意在真实 PowerPoint 里帮忙测试新功能

@@ -151,6 +151,39 @@ namespace PPTShortcutMaster.Tests
         }
 
         [Fact]
+        public void UiaMenuCommand_RoundTripsSplitPartAndDescription()
+        {
+            ExternalCommandStore store = new ExternalCommandStore(_file);
+            store.Load();
+
+            UiaCommandConfig menu = store.UpsertUia(new UiaCommandConfig
+            {
+                DisplayName = "iSlide / 设计工具 / 设置",
+                TabName = "iSlide",
+                AnchorName = "设计工具",
+                ButtonName = "设置",
+                MenuPath = "设置",
+                ClickPart = "lower",
+                Description = "设计工具下半部分菜单中的设置项。",
+                Enabled = true
+            });
+
+            Assert.Equal("lower", menu.ClickPart);
+            Assert.Equal("设计工具", menu.AnchorName);
+            Assert.Equal("设置", menu.MenuPath);
+            Assert.Equal("设计工具", menu.BuildExternalId().Split('/')[1].Trim());
+
+            store.Save(0);
+            ExternalCommandStore back = new ExternalCommandStore(_file);
+            back.Load();
+            UiaCommandConfig loaded = Assert.Single(back.UiaCommands);
+            Assert.Equal("lower", loaded.ClickPart);
+            Assert.Equal("设计工具", loaded.AnchorName);
+            Assert.Equal("设置", loaded.MenuPath);
+            Assert.Contains("设计工具", loaded.ToCommandDefinition().Description);
+        }
+
+        [Fact]
         public void UiaCommand_Validation_RejectsEmptyTabOrButton()
         {
             UiaCommandConfig c = new UiaCommandConfig { ButtonName = "按钮" };
@@ -189,13 +222,17 @@ namespace PPTShortcutMaster.Tests
                 ControlType = "button",
                 Label = "演示按钮",
                 OnAction = "OnDemo",
-                Path = "Demo / 组 / 演示按钮"
+                Path = "Demo / 组 / 演示按钮",
+                Role = "Split 上半",
+                Description = "上半部分：执行默认动作。"
             });
 
             string json = RibbonXmlScanner.ToJson(result);
             Assert.Contains("\"controlId\": \"btnDemo\"", json);
             Assert.Contains("\"onAction\": \"OnDemo\"", json);
             Assert.Contains("\"Demo.AddIn\"", json);
+            Assert.Contains("\"role\": \"Split 上半\"", json);
+            Assert.Contains("上半部分：执行默认动作。", json);
 
             PPTShortcutMaster.Core.Json.JsonValue parsed;
             string error;

@@ -219,15 +219,18 @@ namespace PPTShortcutMaster.Core.External
             return null;
         }
 
-        /// <summary>按「选项卡 + 按钮名 + AutomationId」查重，供扫描功能避免重复添加。</summary>
-        public UiaCommandConfig FindUiaByKey(string tabName, string buttonName, string automationId)
+        /// <summary>按完整去重键查重（选项卡 + 锚点 + 菜单路径 + 按钮 + 点击方式）。</summary>
+        public UiaCommandConfig FindUiaByKey(string key)
         {
-            string key = (tabName ?? string.Empty).Trim() + "|" +
-                         (buttonName ?? string.Empty).Trim() + "|" +
-                         (automationId ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(key)) return null;
             foreach (UiaCommandConfig c in _uia)
                 if (string.Equals(c.BuildKey(), key, StringComparison.OrdinalIgnoreCase)) return c;
             return null;
+        }
+
+        public UiaCommandConfig FindUiaByKey(UiaCommandConfig config)
+        {
+            return config != null ? FindUiaByKey(config.BuildKey()) : null;
         }
 
         public bool Contains(string commandId)
@@ -364,18 +367,15 @@ namespace PPTShortcutMaster.Core.External
         {
             if (config == null) throw new ArgumentNullException("config");
             UiaCommandConfig existing = FindUia(config.CommandId);
-            if (existing == null && !string.IsNullOrWhiteSpace(config.TabName) &&
-                !string.IsNullOrWhiteSpace(config.ButtonName))
-            {
-                existing = FindUiaByKey(config.TabName, config.ButtonName, config.AutomationId);
-            }
+            if (existing == null && !string.IsNullOrWhiteSpace(config.TabName))
+                existing = FindUiaByKey(config);
 
             if (existing == null)
             {
                 if (string.IsNullOrWhiteSpace(config.CommandId))
-                    config.CommandId = GenerateCommandId("uia", config.TabName + "-" + config.ButtonName);
+                    config.CommandId = GenerateCommandId("uia", config.TabName + "-" + config.AnchorName + "-" + config.ButtonName);
                 else if (Contains(config.CommandId))
-                    config.CommandId = GenerateCommandId("uia", config.TabName + "-" + config.ButtonName);
+                    config.CommandId = GenerateCommandId("uia", config.TabName + "-" + config.AnchorName + "-" + config.ButtonName);
                 RemoveAny(config.CommandId);
                 _uia.Add(config);
                 return config;
@@ -385,6 +385,10 @@ namespace PPTShortcutMaster.Core.External
             existing.TabName = config.TabName;
             existing.ButtonName = config.ButtonName;
             existing.AutomationId = config.AutomationId;
+            existing.AnchorName = config.AnchorName;
+            existing.MenuPath = config.MenuPath;
+            existing.ClickPart = config.ClickPart;
+            existing.Description = config.Description;
             existing.Notes = config.Notes;
             existing.Enabled = config.Enabled;
             existing.LastVerifiedUtc = config.LastVerifiedUtc ?? existing.LastVerifiedUtc;

@@ -18,10 +18,22 @@ namespace PPTShortcutMaster.Office.External
         public bool Enabled { get; set; }
         public double Top { get; set; }
         public double Left { get; set; }
+        public string ControlType { get; set; }
+        /// <summary>目标按钮/菜单项名称（菜单项时是子项名，顶层时与 Name 相同）。</summary>
+        public string ButtonName { get; set; }
+        /// <summary>SplitButton/菜单的顶层锚点名称；普通按钮为空。</summary>
+        public string AnchorName { get; set; }
+        /// <summary>子菜单路径；顶层按钮为空。</summary>
+        public string MenuPath { get; set; }
+        /// <summary>button / upper / lower / menuItem。</summary>
+        public string ClickPart { get; set; }
+        /// <summary>功能简介，优先取 UIA HelpText，否则按路径生成。</summary>
+        public string Description { get; set; }
 
         public override string ToString()
         {
-            return Name + (Enabled ? string.Empty : "（当前不可用）");
+            return (string.IsNullOrEmpty(MenuPath) ? Name : AnchorName + " / " + MenuPath) +
+                   (Enabled ? string.Empty : "（当前不可用）");
         }
     }
 
@@ -95,6 +107,8 @@ namespace PPTShortcutMaster.Office.External
 
                 result.TabName = tabName;
                 double frameTop = root.Current.BoundingRectangle.Top;
+                // 子菜单/弹出菜单由「插件 Ribbon 清单」静态读取；
+                // UIA 扫描只负责当前可见、可可靠 Invoke 的顶层按钮。
                 List<UiaButtonInfo> buttons = CollectRibbonButtons(root, frameTop);
                 result.Buttons = buttons;
                 result.Success = true;
@@ -110,7 +124,191 @@ namespace PPTShortcutMaster.Office.External
             }
         }
 
-        /// <summary>选中指定选项卡，然后查找并点击按钮。必须在 PowerPoint UI 线程调用。</summary>
+        /// <summary>
+        /// 按 UiaCommandConfig 执行：支持普通按钮、SplitButton 上半/下半、子菜单项。
+        /// 必须在 PowerPoint UI 线程调用。
+        /// </summary>
+        public static bool TryInvoke(PPTShortcutMaster.Core.External.UiaCommandConfig config, out string error)
+        {
+            error = null;
+            if (config == null)
+            {
+                error = "UIA 命令配置为空。";
+                return false;
+            }
+
+            IntPtr frame;
+            if (!TryGetFrame(out frame, out error)) return false;
+
+            try
+            {
+                AutomationElement root = AutomationElement.FromHandle(frame);
+                if (root == null)
+                {
+                    error = "无法取得 PowerPoint 功能区 UI Automation 根元素。";
+                    return false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(config.TabName))
+                {
+                    string tabError;
+                    if (!TrySelectTab(root, config.TabName, out tabError))
+                    {
+                        error = tabError;
+                        return false;
+                    }
+                }
+
+                ActivateFrame(frame);
+                string clickPart = string.IsNullOrWhiteSpace(config.ClickPart) ? "button" : config.ClickPart;
+                string anchorName = string.IsNullOrWhiteSpace(config.AnchorName)
+                    ? config.ButtonName
+                    : config.AnchorName;
+
+                // 普通顶层按钮
+                if (string.IsNullOrWhiteSpace(config.MenuPath) && !string.Equals(clickPart, "upper", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(clickPart, "lower", StringComparison.OrdinalIgnoreCase))
+                {
+                    AutomationElement button;
+                    if (!TryFindButton(root, config.TabName, config.ButtonName, config.AutomationId, out button, out error))
+                        return false;
+                    Exception invokeError;
+                    if (!TryInvokeElement(button, out invokeError))
+                    {
+                        error = invokeError != null ? invokeError.Message : "UIA Invoke 失败。";
+                        return false;
+                    }
+                    LogService.Instance.Info(LogSource, "已通过 UIA 点击「" + config.TabName + " / " + config.ButtonName + "」。");
+                    return true;
+                }
+
+                // SplitButton 上半/下半，或菜单项
+                AutomationElement anchor = FindAnchor(root, anchorName, clickPart);
+                if (anchor == null)
+                {
+                    error = "找不到顶层按钮「" + anchorName + "」。请重新扫描。";
+                    return false;
+                }
+
+                AutomationElement part = anchor;
+                if (string.Equals(clickPart, "upper", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(clickPart, "lower", StringComparison.OrdinalIgnoreCase))
+                {
+                    AutomationElement splitPart = FindSplitPart(anchor, string.Equals(clickPart, "upper", StringComparison.OrdinalIgnoreCase));
+                    if (splitPart == null)
+                    {
+                        error = "「" + anchorName + "」找不到" + (clickPart == "upper" ? "上半部分" : "下半部分") + "。";
+                        return false;
+                    }
+                    part = splitPart;
+                }
+
+                if (string.IsNullOrWhiteSpace(config.MenuPath))
+                {
+                    // 只点上半/下半，不点菜单项
+                    ClickElement(part);
+                    LogService.Instance.Info(LogSource, "已通过 UIA 点击「" + anchorName + "」的" +
+                        (clickPart == "upper" ? "上半部分" : "下半部分") + "。");
+                    return true;
+                }
+
+                System.Windows.Rect partRect = part.Current.BoundingRectangle;
+                ClickElement(part);
+                Thread.Sleep(380);
+
+                AutomationElement item;
+                if (!TryFindPopupItem(root, config.ButtonName, partRect.Top, out item, out error))
+                {
+                    ClosePopup(frame);
+                    return false;
+                }
+
+                Exception itemError;
+                if (!TryInvokeElement(item, out itemError))
+                {
+                    error = itemError != null ? itemError.Message : "菜单项 UIA Invoke 失败。";
+                    ClosePopup(frame);
+                    return false;
+                }
+
+                LogService.Instance.Info(LogSource,
+                    "已通过 UIA 点击「" + anchorName + " / " + config.ButtonName + "」（" + clickPart + "）。");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "UIA 点击失败：" + ex.Message;
+                LogService.Instance.Warning(LogSource, error, ex);
+                return false;
+            }
+        }
+
+        private static AutomationElement FindAnchor(AutomationElement root, string anchorName, string clickPart)
+        {
+            string target = NormalizeName(anchorName);
+            foreach (ControlType type in new[] { ControlType.SplitButton, ControlType.MenuItem, ControlType.Button })
+            {
+                AutomationElementCollection all = root.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, type));
+                foreach (AutomationElement element in all)
+                {
+                    try
+                    {
+                        if (element.Current.IsOffscreen) continue;
+                        if (!NameEquals(element.Current.Name, target)) continue;
+                        if (type != ControlType.SplitButton && IsInsideSplitButton(element)) continue;
+                        return element;
+                    }
+                    catch { }
+                }
+            }
+            return null;
+        }
+
+        private static bool TryFindPopupItem(
+            AutomationElement root,
+            string itemName,
+            double anchorTop,
+            out AutomationElement item,
+            out string error)
+        {
+            item = null;
+            error = null;
+            string target = NormalizeName(itemName);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                AutomationElementCollection all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                foreach (AutomationElement element in all)
+                {
+                    try
+                    {
+                        AutomationElement.AutomationElementInformation c = element.Current;
+                        if (c.IsOffscreen) continue;
+                        if (c.ControlType != ControlType.MenuItem && c.ControlType != ControlType.Button)
+                            continue;
+                        if (!IsPopupMenuItem(element)) continue;
+                        System.Windows.Rect r = c.BoundingRectangle;
+                        if (r.IsEmpty || r.Top < anchorTop - 8 || r.Top > anchorTop + 700) continue;
+                        if (!NameEquals(c.Name, target)) continue;
+                        if (!c.IsEnabled)
+                        {
+                            error = "菜单项「" + target + "」当前不可用。";
+                            return false;
+                        }
+                        item = element;
+                        return true;
+                    }
+                    catch { }
+                }
+                Thread.Sleep(150);
+            }
+            error = "在展开的菜单中找不到「" + target + "」。请重新扫描该菜单。";
+            return false;
+        }
+
+
+        /// <summary>兼容旧调用：按选项卡 + 按钮名点击顶层按钮。</summary>
         public static bool TryInvoke(
             string tabName,
             string buttonName,
@@ -222,12 +420,8 @@ namespace PPTShortcutMaster.Office.External
 
                     System.Windows.Rect rect = c.BoundingRectangle;
                     if (rect.IsEmpty || rect.Height <= 0) continue;
-                    // 只取功能区内容区：排除标题栏/QAT（顶部 40px）与任务窗格/底部状态栏。
                     double relativeTop = rect.Top - frameTop;
                     if (relativeTop < 40 || relativeTop > 300) continue;
-                    // 关键过滤：只保留真正位于“下层功能区”容器里的按钮。
-                    // 这样可以排除任务窗格（MsoCommandBarDock）、文件选项卡、批注等
-                    // 同处顶部区域但不属于当前选项卡的按钮。
                     if (!IsInRibbonContent(element)) continue;
 
                     string key = name + "|" + (c.AutomationId ?? string.Empty);
@@ -235,20 +429,146 @@ namespace PPTShortcutMaster.Office.External
 
                     UiaButtonInfo info = new UiaButtonInfo();
                     info.Name = name;
+                    info.ButtonName = name;
+                    info.AnchorName = string.Empty;
+                    info.MenuPath = string.Empty;
+                    info.ClickPart = "button";
+                    info.ControlType = "button";
+                    info.Description = !string.IsNullOrWhiteSpace(c.HelpText)
+                        ? c.HelpText
+                        : "「" + name + "」功能区按钮。";
                     info.AutomationId = c.AutomationId ?? string.Empty;
+                    info.HelpText = c.HelpText ?? string.Empty;
                     info.Enabled = c.IsEnabled;
                     info.Top = rect.Top;
                     info.Left = rect.Left;
-                    info.HelpText = c.HelpText ?? string.Empty;
                     result.Add(info);
                 }
-                catch (ElementNotAvailableException)
+                catch (ElementNotAvailableException) { }
+                catch (Exception) { }
+            }
+
+            result.Sort(delegate(UiaButtonInfo a, UiaButtonInfo b)
+            {
+                int top = a.Top.CompareTo(b.Top);
+                return top != 0 ? top : a.Left.CompareTo(b.Left);
+            });
+            return result;
+        }
+
+        private static List<UiaButtonInfo> CollectRibbonCommands(
+            AutomationElement root,
+            IntPtr frame,
+            string tabName,
+            double frameTop)
+        {
+            List<UiaButtonInfo> result = new List<UiaButtonInfo>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // SplitButton 单独处理：它内部有一个上半 Button 和一个下半 MenuItem。
+            AutomationElementCollection splitButtons = root.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton));
+            foreach (AutomationElement split in splitButtons)
+            {
+                try
                 {
-                    // 功能区重绘时元素会失效，跳过即可
+                    if (split.Current.IsOffscreen || !IsInRibbonContent(split)) continue;
+                    System.Windows.Rect sr = split.Current.BoundingRectangle;
+                    if (sr.IsEmpty || sr.Top - frameTop < 40 || sr.Top - frameTop > 300) continue;
+
+                    string anchor = NormalizeName(split.Current.Name);
+                    if (anchor.Length == 0) continue;
+
+                    AutomationElement upper = FindSplitPart(split, true);
+                    AutomationElement lower = FindSplitPart(split, false);
+
+                    if (upper != null)
+                    {
+                        List<UiaButtonInfo> upperItems = OpenAndCollect(
+                            root, frame, upper, anchor, "upper", tabName);
+                        if (upperItems.Count > 0)
+                        {
+                            AddRange(result, seen, upperItems);
+                        }
+                        else
+                        {
+                            AddRange(result, seen, new[]
+                            {
+                                MakeCommand(anchor, anchor, string.Empty, "upper", upper,
+                                    "「" + anchor + "」上半部分：执行默认动作（下半部分是另一个菜单）。")
+                            });
+                        }
+                    }
+
+                    if (lower != null)
+                    {
+                        List<UiaButtonInfo> lowerItems = OpenAndCollect(
+                            root, frame, lower, anchor, "lower", tabName);
+                        if (lowerItems.Count > 0)
+                        {
+                            AddRange(result, seen, lowerItems);
+                        }
+                        else
+                        {
+                            AddRange(result, seen, new[]
+                            {
+                                MakeCommand(anchor, anchor, string.Empty, "lower", lower,
+                                    "「" + anchor + "」下半部分：打开下拉菜单。")
+                            });
+                        }
+                    }
                 }
-                catch (Exception)
+                catch (ElementNotAvailableException) { }
+                catch (Exception ex)
                 {
-                    // 单个控件读取失败不影响整体扫描
+                    LogService.Instance.Debug(LogSource, "扫描 SplitButton 失败：" + ex.Message);
+                }
+            }
+
+            // 普通按钮 + 顶层菜单（不在 SplitButton 内）。
+            foreach (ControlType type in new[] { ControlType.Button, ControlType.MenuItem })
+            {
+                AutomationElementCollection all = root.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, type));
+                foreach (AutomationElement element in all)
+                {
+                    try
+                    {
+                        AutomationElement.AutomationElementInformation c = element.Current;
+                        if (c.IsOffscreen || !IsInRibbonContent(element)) continue;
+                        if (IsInsideSplitButton(element)) continue;
+                        System.Windows.Rect r = c.BoundingRectangle;
+                        if (r.IsEmpty || r.Height <= 0) continue;
+                        double relativeTop = r.Top - frameTop;
+                        if (relativeTop < 40 || relativeTop > 300) continue;
+
+                        string name = NormalizeName(c.Name);
+                        if (name.Length == 0) continue;
+
+                        if (type == ControlType.MenuItem)
+                        {
+                            List<UiaButtonInfo> items = OpenAndCollect(root, frame, element, name, "button", tabName);
+                            if (items.Count > 0)
+                            {
+                                AddRange(result, seen, items);
+                                continue;
+                            }
+                        }
+
+                        AddRange(result, seen, new[]
+                        {
+                            MakeCommand(name, name, string.Empty, "button", element,
+                                "「" + tabName + "」选项卡上的" +
+                                (type == ControlType.MenuItem ? "菜单按钮：" : "按钮：") + name)
+                        });
+                    }
+                    catch (ElementNotAvailableException) { }
+                    catch (Exception ex)
+                    {
+                        LogService.Instance.Debug(LogSource, "扫描功能区控件失败：" + ex.Message);
+                    }
                 }
             }
 
@@ -258,6 +578,177 @@ namespace PPTShortcutMaster.Office.External
                 return top != 0 ? top : a.Left.CompareTo(b.Left);
             });
             return result;
+        }
+
+        private static AutomationElement FindSplitPart(AutomationElement split, bool upper)
+        {
+            AutomationElement best = null;
+            double bestTop = upper ? double.MaxValue : double.MinValue;
+            AutomationElementCollection children = split.FindAll(
+                TreeScope.Children, Condition.TrueCondition);
+            foreach (AutomationElement child in children)
+            {
+                try
+                {
+                    ControlType type = child.Current.ControlType;
+                    if (type != ControlType.Button && type != ControlType.MenuItem) continue;
+                    System.Windows.Rect r = child.Current.BoundingRectangle;
+                    if (r.IsEmpty || r.Height <= 0) continue;
+                    if (upper)
+                    {
+                        if (r.Top < bestTop) { bestTop = r.Top; best = child; }
+                    }
+                    else
+                    {
+                        if (r.Top > bestTop) { bestTop = r.Top; best = child; }
+                    }
+                }
+                catch { }
+            }
+            return best;
+        }
+
+        /// <summary>点开一个按钮/菜单，抓取弹出菜单项，然后关闭菜单。</summary>
+        private static List<UiaButtonInfo> OpenAndCollect(
+            AutomationElement root,
+            IntPtr frame,
+            AutomationElement anchor,
+            string anchorName,
+            string clickPart,
+            string tabName)
+        {
+            List<UiaButtonInfo> result = new List<UiaButtonInfo>();
+            try
+            {
+                ActivateFrame(frame);
+                System.Windows.Rect anchorRect = anchor.Current.BoundingRectangle;
+                if (anchorRect.IsEmpty) return result;
+
+                ClickElement(anchor);
+                Thread.Sleep(380);
+
+                AutomationElementCollection menus = root.FindAll(
+                    TreeScope.Descendants,
+                    Condition.TrueCondition);
+                HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (AutomationElement item in menus)
+                {
+                    try
+                    {
+                        AutomationElement.AutomationElementInformation c = item.Current;
+                        if (c.IsOffscreen || string.IsNullOrEmpty(c.Name)) continue;
+                        if (c.ControlType != ControlType.MenuItem && c.ControlType != ControlType.Button)
+                            continue;
+                        if (!IsPopupMenuItem(item)) continue;
+                        System.Windows.Rect r = c.BoundingRectangle;
+                        if (r.IsEmpty || r.Height <= 0) continue;
+                        if (r.Top < anchorRect.Top - 8 || r.Top > anchorRect.Top + 700) continue;
+
+                        string name = NormalizeName(c.Name);
+                        if (name.Length == 0 || string.Equals(name, "更多选项", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (!seen.Add(name)) continue;
+
+                        UiaButtonInfo info = MakeCommand(
+                            anchorName + " / " + name,
+                            name,
+                            name,
+                            clickPart,
+                            item,
+                            !string.IsNullOrWhiteSpace(c.HelpText)
+                                ? c.HelpText
+                                : "「" + anchorName + "」菜单中的项：" + name);
+                        info.AnchorName = anchorName;
+                        info.MenuPath = name;
+                        info.ClickPart = clickPart;
+                        result.Add(info);
+                    }
+                    catch (ElementNotAvailableException) { }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.Instance.Debug(LogSource, "展开菜单失败：" + anchorName + "：" + ex.Message);
+            }
+            finally
+            {
+                ClosePopup(frame);
+            }
+            return result;
+        }
+
+        private static bool IsPopupMenuItem(AutomationElement element)
+        {
+            try
+            {
+                string cls = element.Current.ClassName ?? string.Empty;
+                if (cls.IndexOf("MenuItem", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                AutomationElement parent = TreeWalker.ControlViewWalker.GetParent(element);
+                for (int i = 0; i < 4 && parent != null; i++)
+                {
+                    string pcls = parent.Current.ClassName ?? string.Empty;
+                    if (pcls.IndexOf("NetUIToolWindow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        pcls.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                    parent = TreeWalker.ControlViewWalker.GetParent(parent);
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool IsInsideSplitButton(AutomationElement element)
+        {
+            try
+            {
+                AutomationElement parent = TreeWalker.ControlViewWalker.GetParent(element);
+                for (int i = 0; i < 4 && parent != null; i++)
+                {
+                    if (parent.Current.ControlType == ControlType.SplitButton) return true;
+                    parent = TreeWalker.ControlViewWalker.GetParent(parent);
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static UiaButtonInfo MakeCommand(
+            string displayName,
+            string buttonName,
+            string menuPath,
+            string clickPart,
+            AutomationElement element,
+            string description)
+        {
+            UiaButtonInfo info = new UiaButtonInfo();
+            info.Name = displayName;
+            info.ButtonName = buttonName; // ignored, kept for possible callers
+            info.AnchorName = string.IsNullOrEmpty(menuPath) ? string.Empty : buttonName;
+            info.MenuPath = menuPath;
+            info.ClickPart = clickPart;
+            info.Description = description;
+            info.ControlType = clickPart;
+            try
+            {
+                info.AutomationId = element.Current.AutomationId ?? string.Empty;
+                info.HelpText = element.Current.HelpText ?? string.Empty;
+                info.Enabled = element.Current.IsEnabled;
+                System.Windows.Rect r = element.Current.BoundingRectangle;
+                info.Top = r.Top;
+                info.Left = r.Left;
+            }
+            catch { }
+            return info;
+        }
+
+        private static void AddRange(List<UiaButtonInfo> target, HashSet<string> seen, IEnumerable<UiaButtonInfo> items)
+        {
+            foreach (UiaButtonInfo info in items)
+            {
+                string key = info.AnchorName + "|" + info.MenuPath + "|" + info.Name + "|" + info.ClickPart + "|" + info.AutomationId;
+                if (seen.Add(key)) target.Add(info);
+            }
         }
 
         private static bool IsInRibbonContent(AutomationElement element)
@@ -447,6 +938,54 @@ namespace PPTShortcutMaster.Office.External
             return false;
         }
 
+        private static void ActivateFrame(IntPtr frame)
+        {
+            try
+            {
+                IntPtr foreground = GetForegroundWindow();
+                uint pid;
+                uint foregroundThread = GetWindowThreadProcessId(foreground, out pid);
+                uint currentThread = GetCurrentThreadId();
+                AttachThreadInput(currentThread, foregroundThread, true);
+                ShowWindow(frame, SW_MAXIMIZE);
+                BringWindowToTop(frame);
+                SetForegroundWindow(frame);
+                AttachThreadInput(currentThread, foregroundThread, false);
+                Thread.Sleep(300);
+            }
+            catch { }
+        }
+
+        private static void ClickElement(AutomationElement element)
+        {
+            try
+            {
+                System.Windows.Rect r = element.Current.BoundingRectangle;
+                if (r.IsEmpty || r.Width <= 0 || r.Height <= 0) return;
+                int x = (int)(r.Left + r.Width / 2);
+                int y = (int)(r.Top + r.Height / 2);
+                SetCursorPos(x, y);
+                Thread.Sleep(90);
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+                Thread.Sleep(60);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+            }
+            catch { }
+        }
+
+        private static void ClosePopup(IntPtr frame)
+        {
+            try
+            {
+                ActivateFrame(frame);
+                // 先按 Esc；Office 的 NetUI 菜单一般都能被 Esc 关闭。
+                keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
+                keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                Thread.Sleep(150);
+            }
+            catch { }
+        }
+
         private static bool TryGetFrame(out IntPtr frame, out string error)
         {
             frame = IntPtr.Zero;
@@ -505,6 +1044,36 @@ namespace PPTShortcutMaster.Office.External
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetCursorPos(int x, int y);
+
+        [DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+
+        [DllImport("user32.dll")]
+        private static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
+
+        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+        private const byte VK_ESCAPE = 0x1B;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     }

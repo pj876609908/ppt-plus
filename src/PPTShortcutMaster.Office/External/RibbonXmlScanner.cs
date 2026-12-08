@@ -35,6 +35,10 @@ namespace PPTShortcutMaster.Office.External
         public string ScreenTip { get; set; }
         public string SuperTip { get; set; }
         public string Path { get; set; }
+        /// <summary>控件角色：按钮、菜单、菜单项、Split 上半、Split 下半。</summary>
+        public string Role { get; set; }
+        /// <summary>功能简介（Ribbon 的 screentip/supertip；动态提示会注明）。</summary>
+        public string Description { get; set; }
     }
 
     public sealed class RibbonInventoryResult
@@ -68,8 +72,8 @@ namespace PPTShortcutMaster.Office.External
     {
         private static readonly string[] ControlElements =
         {
-            "button", "toggleButton", "splitButton", "menu", "dynamicMenu", "gallery",
-            "dropDown", "comboBox", "checkBox", "editBox", "labelControl", "box", "buttonGroup"
+            "button", "togglebutton", "splitbutton", "menu", "dynamicmenu", "gallery",
+            "dropdown", "combobox", "checkbox", "editbox", "labelcontrol", "box", "buttongroup"
         };
 
         public static RibbonInventoryResult Scan()
@@ -189,6 +193,8 @@ namespace PPTShortcutMaster.Office.External
                     o.Set("screenTip", c.ScreenTip);
                     o.Set("superTip", c.SuperTip);
                     o.Set("path", c.Path);
+                    o.Set("role", c.Role);
+                    o.Set("description", c.Description);
                     controls.Add(o);
                 }
             }
@@ -417,7 +423,7 @@ namespace PPTShortcutMaster.Office.External
             Dictionary<string, string> seenControls)
         {
             if (doc.DocumentElement == null) return;
-            Walk(doc.DocumentElement, addIn, result, seenControls, null, null, null, null, string.Empty);
+            Walk(doc.DocumentElement, addIn, result, seenControls, null, null, null, null, string.Empty, false);
         }
 
         private static void Walk(
@@ -429,7 +435,8 @@ namespace PPTShortcutMaster.Office.External
             string tabLabel,
             string groupId,
             string groupLabel,
-            string parentPath)
+            string parentPath,
+            bool underMenu)
         {
             string name = element.LocalName;
             string label = Attr(element, "label");
@@ -467,30 +474,62 @@ namespace PPTShortcutMaster.Office.External
 
                 if (!string.IsNullOrEmpty(id) || !string.IsNullOrEmpty(onAction) || !string.IsNullOrEmpty(label))
                 {
+                    string role = RoleFor(name, underMenu);
+                    string screenTip = Attr(element, "screentip");
+                    string superTip = Attr(element, "supertip");
+                    string dynamicTip = FirstNonEmpty(Attr(element, "getSupertip"), Attr(element, "getScreentip"));
+                    string description = !string.IsNullOrWhiteSpace(superTip) ? superTip
+                        : (!string.IsNullOrWhiteSpace(screenTip) ? screenTip
+                        : (!string.IsNullOrWhiteSpace(dynamicTip)
+                            ? "动态提示：" + dynamicTip + "（运行时由插件生成）"
+                            : (underMenu ? "「" + parentPath + "」菜单中的项。" : "「" + path + "」中的" + role + "。")));
+
+                    RibbonControlInfo info = new RibbonControlInfo();
+                    info.AddInProgId = addIn.ProgId;
+                    info.AddInName = string.IsNullOrWhiteSpace(addIn.FriendlyName) ? addIn.ProgId : addIn.FriendlyName;
+                    info.TabId = tabId;
+                    info.TabLabel = tabLabel;
+                    info.GroupId = groupId;
+                    info.GroupLabel = groupLabel;
+                    info.ControlId = id;
+                    info.ControlType = name;
+                    info.Label = display;
+                    info.IsDynamicLabel = string.IsNullOrEmpty(label) && !string.IsNullOrEmpty(getLabel);
+                    info.OnAction = onAction;
+                    info.ScreenTip = FirstNonEmpty(screenTip, Attr(element, "getScreentip"));
+                    info.SuperTip = FirstNonEmpty(superTip, Attr(element, "getSupertip"));
+                    info.Path = path;
+                    info.Role = role;
+                    info.Description = description;
+
                     string key = addIn.ProgId + "|" + (tabId ?? string.Empty) + "|" + (groupId ?? string.Empty) +
-                                 "|" + (id ?? string.Empty) + "|" + (onAction ?? string.Empty) + "|" + display;
+                                 "|" + (id ?? string.Empty) + "|" + (onAction ?? string.Empty) + "|" + display + "|" + role;
                     if (!seenControls.ContainsKey(key))
                     {
                         seenControls[key] = key;
-                        RibbonControlInfo info = new RibbonControlInfo();
-                        info.AddInProgId = addIn.ProgId;
-                        info.AddInName = string.IsNullOrWhiteSpace(addIn.FriendlyName) ? addIn.ProgId : addIn.FriendlyName;
-                        info.TabId = tabId;
-                        info.TabLabel = tabLabel;
-                        info.GroupId = groupId;
-                        info.GroupLabel = groupLabel;
-                        info.ControlId = id;
-                        info.ControlType = name;
-                        info.Label = display;
-                        info.IsDynamicLabel = string.IsNullOrEmpty(label) && !string.IsNullOrEmpty(getLabel);
-                        info.OnAction = onAction;
-                        info.ScreenTip = FirstNonEmpty(Attr(element, "screentip"), Attr(element, "getScreentip"));
-                        info.SuperTip = FirstNonEmpty(Attr(element, "supertip"), Attr(element, "getSupertip"));
-                        info.Path = path;
                         result.Controls.Add(info);
+                    }
+
+                    // SplitButton 在 Ribbon XML 里只有一个控件，但运行时是上下两部分：
+                    // 上半执行默认动作，下半打开下拉菜单。这里拆成两条，避免用户以为只有一个按钮。
+                    if (string.Equals(name, "splitButton", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrEmpty(id))
+                    {
+                        AddSplitEntry(result, seenControls, info, "upper", "Split 上半",
+                            display + "（上半：默认动作）",
+                            "上半部分：执行默认动作；下半部分才是下拉菜单。");
+                        AddSplitEntry(result, seenControls, info, "lower", "Split 下半",
+                            display + "（下半：菜单）",
+                            "下半部分：打开下拉菜单；子项见下方路径。");
                     }
                 }
             }
+
+            bool childUnderMenu = underMenu ||
+                                  string.Equals(name, "menu", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(name, "dynamicMenu", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(name, "gallery", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(name, "splitButton", StringComparison.OrdinalIgnoreCase);
 
             foreach (XmlNode child in element.ChildNodes)
             {
@@ -499,8 +538,62 @@ namespace PPTShortcutMaster.Office.External
                 {
                     Walk(childElement, addIn, result, seenControls,
                         tabId, tabLabel, groupId, groupLabel,
-                        isControl ? JoinPath(parentPath, LabelForPath(element)) : parentPath);
+                        isControl ? JoinPath(parentPath, LabelForPath(element)) : parentPath,
+                        childUnderMenu);
                 }
+            }
+        }
+
+        private static string RoleFor(string elementName, bool underMenu)
+        {
+            if (string.Equals(elementName, "menu", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(elementName, "dynamicMenu", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(elementName, "gallery", StringComparison.OrdinalIgnoreCase))
+                return "菜单";
+            if (string.Equals(elementName, "splitButton", StringComparison.OrdinalIgnoreCase))
+                return "Split 按钮";
+            if (underMenu) return "菜单项";
+            if (string.Equals(elementName, "button", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(elementName, "toggleButton", StringComparison.OrdinalIgnoreCase))
+                return "按钮";
+            return "控件";
+        }
+
+        private static void AddSplitEntry(
+            RibbonInventoryResult result,
+            Dictionary<string, string> seenControls,
+            RibbonControlInfo source,
+            string suffix,
+            string role,
+            string label,
+            string description)
+        {
+            RibbonControlInfo info = new RibbonControlInfo();
+            info.AddInProgId = source.AddInProgId;
+            info.AddInName = source.AddInName;
+            info.TabId = source.TabId;
+            info.TabLabel = source.TabLabel;
+            info.GroupId = source.GroupId;
+            info.GroupLabel = source.GroupLabel;
+            info.ControlId = source.ControlId + "." + suffix;
+            info.ControlType = "splitButton." + suffix;
+            info.Label = label;
+            info.IsDynamicLabel = source.IsDynamicLabel;
+            info.OnAction = string.Equals(suffix, "upper", StringComparison.OrdinalIgnoreCase)
+                ? source.OnAction
+                : null;
+            info.ScreenTip = source.ScreenTip;
+            info.SuperTip = source.SuperTip;
+            info.Path = source.Path;
+            info.Role = role;
+            info.Description = description;
+
+            string key = info.AddInProgId + "|" + info.TabId + "|" + info.GroupId + "|" +
+                         info.ControlId + "|" + (info.OnAction ?? string.Empty) + "|" + label + "|" + role;
+            if (!seenControls.ContainsKey(key))
+            {
+                seenControls[key] = key;
+                result.Controls.Add(info);
             }
         }
 

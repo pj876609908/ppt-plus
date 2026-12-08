@@ -34,7 +34,7 @@
 param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
-    [string]$Version = '2.0.2',
+    [string]$Version = '2.0.3',
     [switch]$SkipBuild
 )
 

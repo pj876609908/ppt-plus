@@ -20,6 +20,8 @@ namespace PPTShortcutMaster.AddIn.UI
         public string Label { get; set; }
         public string OnAction { get; set; }
         public string Path { get; set; }
+        public string Role { get; set; }
+        public string Description { get; set; }
     }
 
     /// <summary>
@@ -58,6 +60,8 @@ namespace PPTShortcutMaster.AddIn.UI
                     row.Label = c.Label;
                     row.OnAction = c.OnAction;
                     row.Path = c.Path;
+                    row.Role = c.Role;
+                    row.Description = c.Description;
                     rows.Add(row);
                 }
                 ControlList.ItemsSource = rows;

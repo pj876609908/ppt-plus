@@ -93,26 +93,44 @@ Dispatch - Ctrl+Alt+F12 → iSlide / 关于 : 成功（uia）
 
 1. 外部命令页 →「插件 Ribbon 清单」。
 2. 工具会枚举本机 PowerPoint 加载项，读取 DLL 内嵌的 `customUI` XML。
-3. 列表显示：插件、选项卡、组、控件 ID、类型、显示名、onAction、路径。
+3. 列表显示：插件、选项卡、组、控件 ID、类型、角色、显示名、功能说明、onAction、路径。
 4. 可「导出 JSON」保存。
 
 本机实测：
 
 ```text
-插件 6 个 / 控件 228 条 / 错误 0 条
-iSlide Tools       74 条（含菜单项）
-LvyhTools         132 条（含菜单项）
-Acrobat PDFMaker   15 条
-PPT Shortcut Master 7 条
+插件 6 个 / 控件 250 条 / 错误 0 条
+按钮 68、菜单 29、菜单项 136、Split 上半/下半各 4
+iSlide Tools       86 条（含 SplitButton 拆分与子菜单）
+LvyhTools         138 条（含菜单项）
+Acrobat PDFMaker   16 条
+PPT Shortcut Master 10 条
 ```
 
-注意：这是**只读预览**。XML 里的 `onAction` 不能直接调用；要执行仍用 UIA 扫描（可见按钮）/ QAT / COM。静态清单的价值是发现“被折叠在菜单里、UIA 当前扫不到”的控件 ID 和路径。
+### SplitButton 上下半怎么显示
+
+以 iSlide「设计工具」为例，Ribbon XML 里是一个 `RibbonSplitButtonDesignTools`；清单会拆成：
+
+```text
+RibbonSplitButtonDesignTools         Split 按钮   本体
+RibbonSplitButtonDesignTools.upper   Split 上半   执行默认动作
+RibbonSplitButtonDesignTools.lower   Split 下半   打开下拉菜单
+  └ RibbonButtonDesignToolsSettings  菜单项      设置
+```
+
+这样就能看清“上半点击做什么、下半点击做什么、下半菜单里有哪些项”。菜单项用完整路径表示，例如：
+
+```text
+RibbonTabiSlide / RibbonGroupDesign / RibbonSplitButtonDesignTools / menu / RibbonButtonDesignToolsSettings
+```
+
+注意：这是**只读预览**。XML 里的 `onAction` 不能直接调用；要执行仍用 UIA 扫描（顶层可见按钮）/ QAT / COM。静态清单的价值是发现“被折叠在菜单里、UIA 当前扫不到”的控件 ID、SplitButton 结构、子菜单路径和功能说明。
 
 ---
 
 ## 4. 能力边界（必须知道）
 
-- **只扫描当前可见的顶层按钮**。下拉菜单、gallery、右键菜单里的项需要先展开；上下文选项卡（选中表格/图片才出现）需要先进入对应状态。
+- **UIA 扫描只生成当前可见顶层按钮的命令**。下拉菜单、gallery、SplitButton 下半菜单项，目前请在「插件 Ribbon 清单」里查看结构和控件 ID；不要把它们当成可绑定命令。
 - **按钮名可能变**：插件升级、换语言、换 Office 版本后名称可能变；失效时重新扫描即可。
 - **同名按钮**：扫描和执行都限定在「下层功能区」容器内，会排除 QAT、任务窗格里的同名按钮；但同一选项卡里若有两个完全同名按钮，会取第一个可见的。
 - **UIA 点击会触发插件自己的回调**，如果按钮会弹模态框，PowerPoint 会被该对话框占用——这跟用户手点完全一样。

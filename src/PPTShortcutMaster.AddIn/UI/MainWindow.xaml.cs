@@ -65,6 +65,7 @@ namespace PPTShortcutMaster.AddIn.UI
         public string DisplayName { get; set; }
         public string KindText { get; set; }
         public string ExternalText { get; set; }
+        public string Description { get; set; }
         public string KeyText { get; set; }
         public string EnabledText { get; set; }
         public string ValidationText { get; set; }
@@ -564,6 +565,7 @@ namespace PPTShortcutMaster.AddIn.UI
                 row.DisplayName = c.Name;
                 row.KindText = k == "qat" ? "QAT" : (k == "com" ? "COM" : (k == "uia" ? "UIA 按钮" : "自定义组合"));
                 row.ExternalText = DescribeExternal(c, k);
+                row.Description = c.Description;
                 ShortcutBinding b = FindBinding(c.Id);
                 row.KeyText = b != null ? b.Key : "未绑定";
                 row.EnabledText = c.IsEnabled ? "是" : "否";
@@ -729,21 +731,28 @@ namespace PPTShortcutMaster.AddIn.UI
 
                 int added = 0;
                 List<UiaCommandConfig> batch = new List<UiaCommandConfig>();
+                HashSet<string> batchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (UiaButtonInfo button in scan.Buttons)
                 {
                     if (string.IsNullOrWhiteSpace(button.Name)) continue;
-                    if (_core.External.FindUiaByKey(scan.TabName, button.Name, button.AutomationId) != null)
-                        continue;
 
                     UiaCommandConfig cfg = new UiaCommandConfig();
                     cfg.DisplayName = scan.TabName + " / " + button.Name;
                     cfg.TabName = scan.TabName;
-                    cfg.ButtonName = button.Name;
+                    cfg.ButtonName = string.IsNullOrWhiteSpace(button.ButtonName)
+                        ? button.Name
+                        : button.ButtonName;
+                    cfg.AnchorName = button.AnchorName;
+                    cfg.MenuPath = button.MenuPath;
+                    cfg.ClickPart = string.IsNullOrWhiteSpace(button.ClickPart) ? "button" : button.ClickPart;
                     cfg.AutomationId = button.AutomationId;
-                    cfg.Notes = string.IsNullOrWhiteSpace(button.HelpText)
-                        ? "扫描自功能区「" + scan.TabName + "」选项卡。"
-                        : button.HelpText;
+                    cfg.Description = button.Description;
+                    cfg.Notes = button.Description;
                     cfg.Enabled = true;
+
+                    string key = cfg.BuildKey();
+                    if (!batchKeys.Add(key)) continue;
+                    if (_core.External.FindUiaByKey(cfg) != null) continue;
                     batch.Add(cfg);
                 }
 

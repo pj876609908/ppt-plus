@@ -268,11 +268,11 @@ namespace PPTShortcutMaster.Office.Execution
                     "找不到功能区按钮配置（可能已被删除）。");
 
             string error;
-            if (!UiaRibbonAutomation.TryInvoke(config.TabName, config.ButtonName, config.AutomationId, out error))
+            if (!UiaRibbonAutomation.TryInvoke(config, out error))
                 return CommandExecutionResult.Fail(command.Id, ProviderId, error);
 
             return CommandExecutionResult.Ok(command.Id, ProviderId,
-                "已通过 UI Automation 点击「" + config.TabName + " / " + config.ButtonName + "」。");
+                "已通过 UI Automation 点击「" + config.BuildExternalId() + "」。");
         }
     }
 }

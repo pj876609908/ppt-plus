@@ -344,32 +344,67 @@ namespace PPTShortcutMaster.Core.External
             TabName = string.Empty;
             ButtonName = string.Empty;
             AutomationId = string.Empty;
+            AnchorName = string.Empty;
+            MenuPath = string.Empty;
+            ClickPart = "button";
+            Description = string.Empty;
         }
 
         public string CommandId { get; set; }
         public string DisplayName { get; set; }
         /// <summary>功能区选项卡名称，例如 "iSlide"、"LvyhTools(200523)"。</summary>
         public string TabName { get; set; }
-        /// <summary>按钮的 UIA Name（已去掉 Office 插入的零宽字符）。</summary>
+        /// <summary>目标按钮/菜单项的 UIA Name（已去掉 Office 插入的零宽字符）。</summary>
         public string ButtonName { get; set; }
         /// <summary>可选：UIA AutomationId。为空时按 ButtonName 匹配。</summary>
         public string AutomationId { get; set; }
+        /// <summary>
+        /// 顶层锚点名称：SplitButton 的显示名，或普通菜单/按钮的名称。
+        /// 普通按钮为空时等同于 ButtonName。
+        /// </summary>
+        public string AnchorName { get; set; }
+        /// <summary>子菜单路径（用 / 分隔），为空表示顶层按钮。</summary>
+        public string MenuPath { get; set; }
+        /// <summary>
+        /// 点击方式：button（普通按钮）、upper（SplitButton 上半默认动作）、
+        /// lower（SplitButton 下半菜单）、menuItem（菜单项）。
+        /// </summary>
+        public string ClickPart { get; set; }
+        /// <summary>功能简介，显示在命令管理器与命令属性中。</summary>
+        public string Description { get; set; }
         public string Notes { get; set; }
         public bool Enabled { get; set; }
         public string LastVerifiedUtc { get; set; }
         public string LastValidationMessage { get; set; }
 
-        /// <summary>去重键：同一选项卡下同名按钮视为同一条命令。</summary>
+        public bool IsMenuItem
+        {
+            get { return string.Equals(ClickPart, "menuItem", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        /// <summary>去重键：同一选项卡 + 锚点 + 菜单路径/按钮 + 点击方式视为同一条命令。</summary>
         public string BuildKey()
         {
             return (TabName ?? string.Empty).Trim() + "|" +
+                   (AnchorName ?? string.Empty).Trim() + "|" +
+                   (MenuPath ?? string.Empty).Trim() + "|" +
                    (ButtonName ?? string.Empty).Trim() + "|" +
+                   (ClickPart ?? string.Empty).Trim() + "|" +
                    (AutomationId ?? string.Empty).Trim();
         }
 
         public string BuildExternalId()
         {
-            return (TabName ?? string.Empty).Trim() + "/" + (ButtonName ?? string.Empty).Trim();
+            string path = (TabName ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(AnchorName) &&
+                !string.Equals(AnchorName, ButtonName, StringComparison.OrdinalIgnoreCase))
+                path += " / " + AnchorName.Trim();
+            if (!string.IsNullOrWhiteSpace(MenuPath)) path += " / " + MenuPath.Trim();
+            if (!string.IsNullOrWhiteSpace(ButtonName) &&
+                !string.Equals(ButtonName, AnchorName, StringComparison.OrdinalIgnoreCase) &&
+                !(MenuPath ?? string.Empty).EndsWith(ButtonName, StringComparison.OrdinalIgnoreCase))
+                path += " / " + ButtonName.Trim();
+            return path;
         }
 
         public bool Validate(out string reason)
@@ -378,6 +413,11 @@ namespace PPTShortcutMaster.Core.External
             if (string.IsNullOrWhiteSpace(TabName))
             {
                 reason = "选项卡名称不能为空。";
+                return false;
+            }
+            if (IsMenuItem && string.IsNullOrWhiteSpace(AnchorName))
+            {
+                reason = "菜单项必须记录所属的顶层按钮（AnchorName）。";
                 return false;
             }
             if (string.IsNullOrWhiteSpace(ButtonName) && string.IsNullOrWhiteSpace(AutomationId))
@@ -402,10 +442,11 @@ namespace PPTShortcutMaster.Core.External
             c.ExternalId = BuildExternalId();
             c.Availability = Availability.Conditional;
             c.AllowedContexts = ContextMask.Any;
-            c.Description = string.IsNullOrWhiteSpace(Notes)
-                ? "通过 UI Automation 点击功能区「" + TabName + "」选项卡中的「" + ButtonName + "」按钮。"
-                : Notes;
-            c.Keywords = "第三方 功能区 UIA 按钮 " + (TabName ?? string.Empty) + " " + (ButtonName ?? string.Empty);
+            c.Description = !string.IsNullOrWhiteSpace(Description) ? Description
+                : (!string.IsNullOrWhiteSpace(Notes) ? Notes
+                : "通过 UI Automation 点击功能区「" + TabName + "」选项卡中的「" + BuildExternalId() + "」。");
+            c.Keywords = "第三方 功能区 UIA 按钮 " + (TabName ?? string.Empty) + " " +
+                         (AnchorName ?? string.Empty) + " " + (MenuPath ?? string.Empty) + " " + (ButtonName ?? string.Empty);
             c.IsEnabled = Enabled;
             c.VerifiedOnDate = LastVerifiedUtc;
             c.FailureReason = LastValidationMessage;
@@ -420,6 +461,10 @@ namespace PPTShortcutMaster.Core.External
             o.Set("tabName", TabName);
             o.Set("buttonName", ButtonName);
             if (!string.IsNullOrEmpty(AutomationId)) o.Set("automationId", AutomationId);
+            if (!string.IsNullOrEmpty(AnchorName)) o.Set("anchorName", AnchorName);
+            if (!string.IsNullOrEmpty(MenuPath)) o.Set("menuPath", MenuPath);
+            if (!string.IsNullOrEmpty(ClickPart)) o.Set("clickPart", ClickPart);
+            if (!string.IsNullOrEmpty(Description)) o.Set("description", Description);
             if (!string.IsNullOrEmpty(Notes)) o.Set("notes", Notes);
             o.Set("enabled", Enabled);
             if (!string.IsNullOrEmpty(LastVerifiedUtc)) o.Set("lastVerifiedUtc", LastVerifiedUtc);
@@ -438,6 +483,10 @@ namespace PPTShortcutMaster.Core.External
             c.TabName = o.GetString("tabName", string.Empty);
             c.ButtonName = o.GetString("buttonName", string.Empty);
             c.AutomationId = o.GetString("automationId", string.Empty);
+            c.AnchorName = o.GetString("anchorName", string.Empty);
+            c.MenuPath = o.GetString("menuPath", string.Empty);
+            c.ClickPart = o.GetString("clickPart", "button");
+            c.Description = o.GetString("description", string.Empty);
             c.Notes = o.GetString("notes", string.Empty);
             c.Enabled = o.GetBool("enabled", true);
             c.LastVerifiedUtc = o.GetString("lastVerifiedUtc", null);

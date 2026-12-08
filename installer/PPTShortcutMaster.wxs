@@ -10,11 +10,18 @@
   * COM 注册用显式注册表键，而不是 WiX 的 <Class> 元素：<Class> 面向原生 COM，
     不会生成 .NET 加载所需的 mscoree.dll + Assembly/Class/RuntimeVersion/CodeBase。
     这里写的键与 regasm /codebase 的产物一致。
-  * 架构不在 Package 上声明（v4/v5 schema 没有 Platform 属性），而由 build-installer.ps1
-    传的 `wix build -arch x64` 决定，组件与注册表随之写入 64 位视图。目标 Office 是 64 位；
-    若要支持 32 位 Office，需要另出一个 x86 包并写 WOW6432Node。
+  * 架构由 build-installer.ps1 传的 `wix build -arch x64` 决定，组件与注册表默认写入 64 位
+    视图。但有两处键是 WOW64 **按位数分开**的，只写 64 位视图的话 32 位 Office 完全看不见：
+      - Software\Classes\CLSID\{guid}      → RegClsid32 (Bitness="always32")
+      - Software\Microsoft\Office\PowerPoint\Addins\<ProgId> → RegAddin32 (同上)
+    两处都补齐之后，**一个 x64 包同时覆盖 32 位和 64 位 Office**（64 位 Windows + 32 位
+    Office 是很常见的组合）。本机对拍 32/64 位进程验证过，参照对象是 iSlide（HKCU）、
+    口袋助手（HKLM）与 Adobe PDFMaker（HKLM，两个视图都写）。
+    ProgID 键本身是共享的，加载项的 DLL 是 AnyCPU，所以只有这两处需要写两遍。
+  * 仍需在 32 位 Windows 上另出 x86 包：那是「操作系统位数」的问题（ProgramFiles64Folder
+    与 64 位组件在 x86 系统上根本不成立），与 Office 位数无关。32 位 Windows 已近乎绝迹，
+    需要时再补。
   * 卸载时 <RemoveFolder> 清掉目录（v5 编译进 RemoveFile 表），注册表键随各自的 Component 一起移除。
-  * 只覆盖 64 位 Office、per-machine 一种组合。
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
@@ -161,8 +168,51 @@
         </RegistryKey>
       </Component>
 
-      <!-- PowerPoint 加载项登记：LoadBehavior=3 表示随 PowerPoint 启动加载 -->
+      <!-- CLSID 的 32 位视图副本：32 位 Office 专用。
+           ...\Classes\CLSID 是 WOW64 **重定向**键（同级的 ProgID 键却是共享的——实测 iSlide /
+           口袋助手都只写一份 ProgID，却各写两份 CLSID，本机 32 位进程验证过）。只写原生视图的
+           话，32 位 POWERPNT 能把 ProgID 解析成 CLSID，然后在自己的视图里查不到这个 CLSID，
+           结果是「COM 加载项对话框里看得见、勾上了、就是不加载」——全程没有任何报错。
+           用 Bitness="always32" + 不带 WOW6432Node 的原样路径，让 Windows Installer 自己落到
+           32 位视图；在 64 位组件里手写 WOW6432Node 字面路径反而会被安装引擎二次处理。
+           InprocServer32 沿用同一个绝对路径：32 位进程 LoadLibrary 时被 WOW64 文件系统重定向
+           映射到 SysWOW64\mscoree.dll，所以一个字符串对两种位数的宿主都成立。 -->
+      <Component Id="RegClsid32" Guid="B1A2C3D4-000A-4A1B-9C2D-3E4F5A6B7C10" Bitness="always32">
+        <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\$(var.ClassGuid)">
+          <RegistryValue Type="string" Value="PPT Shortcut Master" />
+          <RegistryKey Key="InprocServer32">
+            <RegistryValue Type="string" Value="[System64Folder]mscoree.dll" KeyPath="yes" />
+            <RegistryValue Type="string" Name="Assembly" Value="$(var.AssemblyFullName)" />
+            <RegistryValue Type="string" Name="Class" Value="$(var.ClassName)" />
+            <RegistryValue Type="string" Name="RuntimeVersion" Value="v4.0.30319" />
+            <RegistryValue Type="string" Name="CodeBase" Value="file:///[INSTALLFOLDER]PPTShortcutMaster.AddIn.dll" />
+            <RegistryValue Type="string" Name="ThreadingModel" Value="Both" />
+          </RegistryKey>
+          <RegistryKey Key="Implemented Categories\{62C8FE65-4EBB-45E7-B440-6E39B2CDBF29}">
+            <RegistryValue Type="string" Value="" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+
+      <!-- PowerPoint 加载项登记：LoadBehavior=3 表示随 PowerPoint 启动加载。
+           这条**也要写两遍**。实测（tools\archview.ps1 之外又单独对拍过 32/64 位进程）：
+           HKLM\Software\Microsoft\Office\PowerPoint\Addins\<ProgId> 在两个位数视图里是
+           分开的——64 位视图能读到，32 位进程读到的是 WOW6432Node 下面，那里没有就是
+           「加载项对话框里根本不出现这一项」。对照本机 Adobe PDFMaker（同样是每机器安装）
+           两个视图都写了，可见这不是可选项。
+           注意 HKCU 不需要：HKCU\Software\Microsoft\Office\PowerPoint\Addins 实测两种位数
+           都能读到同一份（tools\register.ps1 因此只写一处）。 -->
       <Component Id="RegAddin" Guid="B1A2C3D4-0009-4A1B-9C2D-3E4F5A6B7C09">
+        <RegistryKey Root="HKLM" Key="Software\Microsoft\Office\PowerPoint\Addins\$(var.ProgId)">
+          <RegistryValue Type="string" Name="FriendlyName" Value="PPT Shortcut Master" KeyPath="yes" />
+          <RegistryValue Type="string" Name="Description"
+                         Value="为 PowerPoint 命令与排版操作自定义键盘快捷键。" />
+          <RegistryValue Type="integer" Name="LoadBehavior" Value="3" />
+        </RegistryKey>
+      </Component>
+
+      <!-- 同一个加载项登记的 32 位视图副本，理由见上面那段。 -->
+      <Component Id="RegAddin32" Guid="B1A2C3D4-000B-4A1B-9C2D-3E4F5A6B7C11" Bitness="always32">
         <RegistryKey Root="HKLM" Key="Software\Microsoft\Office\PowerPoint\Addins\$(var.ProgId)">
           <RegistryValue Type="string" Name="FriendlyName" Value="PPT Shortcut Master" KeyPath="yes" />
           <RegistryValue Type="string" Name="Description"

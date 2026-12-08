@@ -22,7 +22,7 @@
   ],
   "version": 1,
   "generatedBy": "tools/gen-commands.ps1",
-  "generatedAtUtc": "2026-12-07T03:22:03.6736533Z",
+  "generatedAtUtc": "2026-12-07T06:39:07.6535528Z",
   "categories": ["Alignment", "Arrange", "File", "Edit", "Text", "Group", "Shape", "Picture", "Insert", "Slide", "View", "Review", "Design", "SlideMaster", "Table", "Transition", "Animation", "Export", "Security", "Custom", "Draw"],
   "commands": [
     {

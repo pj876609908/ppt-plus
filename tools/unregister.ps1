@@ -28,7 +28,11 @@ if ($running) {
 $paths = @(
     "HKCU:\Software\Microsoft\Office\PowerPoint\Addins\$ProgId",
     "HKCU:\Software\Classes\$ProgId",
-    "HKCU:\Software\Classes\CLSID\$ClassGuid"
+    "HKCU:\Software\Classes\CLSID\$ClassGuid",
+    # The 32-bit view copy that register.ps1 writes. Leaving it behind means a 32-bit
+    # Office still resolves the (shared) ProgID to a CLSID whose InprocServer32 points at
+    # a DLL that is no longer installed -- a load failure instead of a clean absence.
+    "HKCU:\Software\Classes\WOW6432Node\CLSID\$ClassGuid"
 )
 
 foreach ($p in $paths) {

@@ -238,6 +238,46 @@
             <Button Content="刷新上下文快照" Click="BtnRefreshContext_Click" />
             <Button Content="写入日志" Click="BtnWriteDiagLog_Click" />
           </StackPanel>
+
+          <Border DockPanel.Dock="Top" BorderBrush="#DDD" BorderThickness="1" Padding="8" Margin="0,0,0,8">
+            <StackPanel>
+              <TextBlock Text="排障与高级选项（勾选后立即生效，并写入 settings.json）"
+                         FontWeight="Bold" Margin="0,0,0,6" />
+
+              <CheckBox x:Name="ChkLogAllKeys"
+                        Content="记录每一次按键的判定结果"
+                        Checked="DiagOption_Changed" Unchecked="DiagOption_Changed"
+                        ToolTip="开启后钩子收到的每次按键都会写一条日志：命中 / 未绑定 / 被放行及原因。快捷键没反应时先开这个，然后按一下键去看日志。日志增长很快，排查完请关掉。" />
+
+              <CheckBox x:Name="ChkSingleKey" Margin="0,6,0,0"
+                        Content="允许绑定无修饰键的单键快捷键（例如 C=水平居中、L=左对齐、R=右对齐）"
+                        Checked="DiagOption_Changed" Unchecked="DiagOption_Changed"
+                        ToolTip="默认关闭。开启后可以把命令绑到单个字母 / 数字 / 符号键上。方向键、Tab、Enter、Esc、空格、退格、Delete、Home/End/PageUp/PageDown 即使开启也不允许占用。" />
+
+              <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="11" Foreground="#8A5A00"
+                         Text="单键的安全边界：命令只在它声明的上下文里生效（对齐类命令要求已选中多个对象），正在编辑文本时按键会原样放行，所以打字不会被打断。残余风险是上下文快照默认 150ms 刷新一次，刚双击进入文本编辑的瞬间敲下的第一个字母仍有可能被吞掉——介意的话请把命令的触发条件收窄，或继续用带修饰键的组合。" />
+
+              <CheckBox x:Name="ChkSwallowAltUp" Margin="0,10,0,0"
+                        Content="吞掉 Alt 组合键的 Alt 抬起（抑制 PowerPoint 弹出 KeyTip 字母提示）"
+                        Checked="DiagOption_Changed" Unchecked="DiagOption_Changed"
+                        ToolTip="默认关闭。开启后，命中含 Alt 的组合键时会连 Alt 的 key-up 一起拦截，这样 PowerPoint 不会把「按下又放开 Alt」当成进入功能区字母提示的手势。代价是 PowerPoint 与资源管理器都收不到这次 Alt 的释放，会认为 Alt 还按着——这曾导致随后的 Alt+Tab 切换器卡在屏幕上占住前台、快捷键从此全部失效。只有确实被 KeyTip 打扰时才开启。" />
+
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="前台宽限期：" VerticalAlignment="Center" />
+                <ComboBox x:Name="ComboForegroundGrace" Width="170" VerticalAlignment="Center"
+                          SelectionChanged="ForegroundGrace_Changed">
+                  <ComboBoxItem Content="关闭（严格）" Tag="0" />
+                  <ComboBoxItem Content="600 毫秒" Tag="600" />
+                  <ComboBoxItem Content="1500 毫秒（默认）" Tag="1500" />
+                  <ComboBoxItem Content="3000 毫秒" Tag="3000" />
+                </ComboBox>
+              </StackPanel>
+
+              <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="11" Foreground="#8A5A00"
+                         Text="Windows 在切换窗口的瞬间会把前台临时交给系统自己的窗口（Alt+Tab 切换器、前台交接暂存窗口、任务栏、触摸键盘），它们并不属于 PowerPoint。插件的按键回调发生在这一刻，所以需要一个宽限期：认出这类临时窗口后，仍把它当成本 PowerPoint 处理。宽限期只覆盖这些系统窗口，你真正切到别的应用（浏览器、资源管理器文件夹窗口）时不会生效。设成「关闭」可回到旧行为用于对照。" />
+            </StackPanel>
+          </Border>
+
           <TextBox x:Name="TxtDiag" IsReadOnly="True" TextWrapping="Wrap"
                    FontFamily="Consolas, Microsoft YaHei UI" FontSize="12"
                    VerticalScrollBarVisibility="Auto" Background="#FCFCFC" />

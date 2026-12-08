@@ -24,7 +24,13 @@
     "keepBackups": 20,
     "showHookHealthWarning": true,
     "treatCtrlAltAsAltGr": false,
-    "nudgeStepPoints": 1.0
+    "nudgeStepPoints": 1.0,
+    "showStartupNotice": true,
+    "startupNoticeShown": false,
+    "allowSingleKeyShortcuts": false,
+    "logAllKeyEvents": false,
+    "foregroundGraceMs": 1500,
+    "swallowAltKeyUp": false
   },
   "profile": {
     "id": "default",

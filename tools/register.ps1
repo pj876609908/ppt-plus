@@ -7,7 +7,12 @@
 
       HKCU\Software\Classes\PPTShortcutMaster.Connect\CLSID
       HKCU\Software\Classes\CLSID\{...}\InprocServer32   (mscoree.dll + CodeBase)
+      HKCU\Software\Classes\WOW6432Node\CLSID\{...}\InprocServer32   (32-bit view)
       HKCU\Software\Microsoft\Office\PowerPoint\Addins\PPTShortcutMaster.Connect
+
+    The CLSID is written into BOTH registry views so 32-bit and 64-bit Office can each
+    resolve it; see the long comment above the write loop for why only that one key
+    needs doubling.
 
     The assembly is not strong-named (no sn.exe without Visual Studio), so it is
     registered with a CodeBase entry pointing at the build output instead of
@@ -52,10 +57,24 @@ if (-not (Test-Path $dllPath)) {
 }
 $dllPath = (Resolve-Path $dllPath).Path
 
-# A 32-bit PowerShell would write CLSID under Wow6432Node, which 64-bit Office
-# does not read. Fail loudly rather than registering something that cannot load.
+# Both CLSID views must be written, or 32-bit Office cannot find the class.
+#
+# Verified on this machine against the shipping plugins (2026-12-07):
+#   * HKCU\Software\Classes\<ProgID> is SHARED between bitnesses -- iSlide registers it once
+#     and a 32-bit process resolves it fine. Nothing extra needed for the ProgID.
+#   * ...\Classes\CLSID\{guid} is WOW64-REDIRECTED. iSlide (HKCU) and LvyhTools (HKLM) both
+#     carry a second copy under ...\Classes\WOW6432Node\CLSID\{guid}; we had none, so a 32-bit
+#     POWERPNT resolved our ProgID to a CLSID that then did not exist -> CO_E_CLASSSTRING,
+#     i.e. the add-in appears in the COM Add-Ins dialog, ticked, and never loads. Silent.
+#   * InprocServer32 stays an absolute System32 path on purpose: the WOW64 file-system
+#     redirector maps it to SysWOW64\mscoree.dll for a 32-bit host, so one string is correct
+#     for both bitnesses. (iSlide writes bare "mscoree.dll", which is equivalent by relying on
+#     the DLL search order instead of the redirector.)
+#
+# A 32-bit PowerShell must not run this: HKCU:\Software\Classes\CLSID would land in the 32-bit
+# view, and the literal WOW6432Node path would double-nest into a key nobody reads.
 if (-not [Environment]::Is64BitProcess) {
-    throw 'This script must run in 64-bit PowerShell so the CLSID lands in the 64-bit registry view.'
+    throw 'This script must run in 64-bit PowerShell: it writes the 64-bit CLSID view directly and the 32-bit view via the literal WOW6432Node path.'
 }
 
 $asmName = [System.Reflection.AssemblyName]::GetAssemblyName($dllPath)
@@ -72,20 +91,23 @@ function Set-RegValue([string]$Path, [string]$Name, $Value, [string]$Kind = 'Str
     New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Kind -Force | Out-Null
 }
 
-# ---- ProgID -> CLSID ----
+# ---- ProgID -> CLSID (shared key: one copy serves 32-bit and 64-bit Office) ----
 $progKey = "HKCU:\Software\Classes\$ProgId"
 Set-RegValue $progKey '(default)' 'PPT Shortcut Master'
 Set-RegValue "$progKey\CLSID" '(default)' $ClassGuid
 
-# ---- CLSID -> InprocServer32 ----
-$clsidKey = "HKCU:\Software\Classes\CLSID\$ClassGuid"
-Set-RegValue $clsidKey '(default)' $ProgId
-Set-RegValue "$clsidKey\InprocServer32" '(default)' $mscoree
-Set-RegValue "$clsidKey\InprocServer32" 'Assembly' $asmName.FullName
-Set-RegValue "$clsidKey\InprocServer32" 'Class' $ClassName
-Set-RegValue "$clsidKey\InprocServer32" 'RuntimeVersion' 'v4.0.30319'
-Set-RegValue "$clsidKey\InprocServer32" 'CodeBase' $codeBase
-Set-RegValue "$clsidKey\InprocServer32" 'ThreadingModel' 'Both'
+# ---- CLSID -> InprocServer32 (redirected key: must be written twice) ----
+foreach ($clsidKey in "HKCU:\Software\Classes\CLSID\$ClassGuid",
+                       "HKCU:\Software\Classes\WOW6432Node\CLSID\$ClassGuid") {
+    Set-RegValue $clsidKey '(default)' $ProgId
+    Set-RegValue "$clsidKey\InprocServer32" '(default)' $mscoree
+    Set-RegValue "$clsidKey\InprocServer32" 'Assembly' $asmName.FullName
+    Set-RegValue "$clsidKey\InprocServer32" 'Class' $ClassName
+    Set-RegValue "$clsidKey\InprocServer32" 'RuntimeVersion' 'v4.0.30319'
+    Set-RegValue "$clsidKey\InprocServer32" 'CodeBase' $codeBase
+    Set-RegValue "$clsidKey\InprocServer32" 'ThreadingModel' 'Both'
+    Write-Host "Registered CLSID view: $clsidKey"
+}
 
 # ---- Office add-in registration ----
 $addinKey = "HKCU:\Software\Microsoft\Office\PowerPoint\Addins\$ProgId"
@@ -105,5 +127,5 @@ if ($ClearResiliency) {
 }
 
 Write-Host ''
-Write-Host 'Registered. Start PowerPoint and look for the tab named "快捷键".'
+Write-Host 'Registered. Start PowerPoint and look for the add-in tab (labelled in Chinese).'
 Write-Host "Logs: $env:APPDATA\PPTShortcutMaster\Logs"

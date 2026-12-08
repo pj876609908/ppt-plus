@@ -40,6 +40,28 @@ namespace PPTShortcutMaster.Tests
         }
 
         [Fact]
+        public void SingleKey_BlockedByDefault_AllowedWhenSettingEnabled()
+        {
+            ConflictDetector d = new ConflictDetector(new List<ShortcutBinding>());
+
+            // 默认：单键是不可覆盖的 Error，保存会被拦下
+            List<ConflictInfo> off = d.Check(Make("C", "align_left", "b1"), null);
+            Assert.Contains(OfSeverity(off, ConflictSeverity.Error), c => c.Source == "输入安全");
+            Assert.True(ConflictDetector.HasBlockingConflict(off));
+
+            // 开启 allowSingleKeyShortcuts 后：字母单键不再被判为输入安全问题
+            d.AllowSingleKeyShortcuts = true;
+            List<ConflictInfo> on = d.Check(Make("C", "align_left", "b1"), null);
+            Assert.DoesNotContain(OfSeverity(on, ConflictSeverity.Error), c => c.Source == "输入安全");
+            Assert.False(ConflictDetector.HasBlockingConflict(on));
+
+            // 但导航键即使开启也仍然是不可覆盖的 Error
+            List<ConflictInfo> nav = d.Check(Make("Left", "align_left", "b1"), null);
+            Assert.Contains(OfSeverity(nav, ConflictSeverity.Error), c => c.Source == "输入安全");
+            Assert.True(ConflictDetector.HasBlockingConflict(nav));
+        }
+
+        [Fact]
         public void EditingSameBinding_DoesNotConflictWithItself()
         {
             ShortcutBinding self = Make("Ctrl+Shift+L", "align_left", "b1");

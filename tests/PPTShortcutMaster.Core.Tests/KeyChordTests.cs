@@ -128,6 +128,54 @@ namespace PPTShortcutMaster.Tests
         }
 
         [Fact]
+        public void IsBindable_SingleKey_OnlyAllowedWhenOptedIn()
+        {
+            string reason;
+
+            // 默认仍然禁止：无修饰键的字母会打断正常输入
+            Assert.False(KeyChord.Parse("C").IsBindable(out reason));
+            Assert.False(KeyChord.Parse("C").IsBindable(false, out reason));
+            Assert.False(string.IsNullOrEmpty(reason));
+
+            // 显式开启后，字母键可以绑（用户的 C=居中 / L=左对齐 / R=右对齐 场景）
+            Assert.True(KeyChord.Parse("C").IsBindable(true, out reason));
+            Assert.True(KeyChord.Parse("L").IsBindable(true, out reason));
+            Assert.True(KeyChord.Parse("R").IsBindable(true, out reason));
+
+            // 功能键本来就允许，开关不影响
+            Assert.True(KeyChord.Parse("F5").IsBindable(true, out reason));
+
+            // Win 组合无论开关都禁止（Shell 优先处理，钩子拦不住）
+            Assert.False(KeyChord.Parse("Win+L").IsBindable(true, out reason));
+        }
+
+        [Theory]
+        // 导航与编辑必需键：即使开启了单键绑定也一律不允许占用，
+        // 否则用户连移动选中对象、进入文本编辑、删除对象都做不了。
+        [InlineData(0x08)]  // VK_BACK
+        [InlineData(0x09)]  // VK_TAB
+        [InlineData(0x0D)]  // VK_RETURN
+        [InlineData(0x1B)]  // VK_ESCAPE
+        [InlineData(0x20)]  // VK_SPACE
+        [InlineData(0x21)]  // VK_PRIOR  (PageUp)
+        [InlineData(0x22)]  // VK_NEXT   (PageDown)
+        [InlineData(0x23)]  // VK_END
+        [InlineData(0x24)]  // VK_HOME
+        [InlineData(0x25)]  // VK_LEFT
+        [InlineData(0x26)]  // VK_UP
+        [InlineData(0x27)]  // VK_RIGHT
+        [InlineData(0x28)]  // VK_DOWN
+        [InlineData(0x2D)]  // VK_INSERT
+        [InlineData(0x2E)]  // VK_DELETE
+        public void IsBindable_ReservedNavigationKeys_NeverAllowedAsSingleKey(int vk)
+        {
+            string reason;
+            KeyChord chord = new KeyChord(KeyModifiers.None, vk);
+            Assert.False(chord.IsBindable(true, out reason));
+            Assert.False(string.IsNullOrEmpty(reason));
+        }
+
+        [Fact]
         public void Equality_IsBasedOnModifiersAndKey()
         {
             KeyChord a = new KeyChord(KeyModifiers.Control, VK_C);

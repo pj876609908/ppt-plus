@@ -132,7 +132,10 @@ Write-Host "Silent   : msiexec /i `"$msiPath`" /qn"
 Write-Host "Uninstall: msiexec /x `"$msiPath`""
 Write-Host ''
 Write-Host 'Requires elevation (per-machine install into Program Files).'
-Write-Host 'Targets 64-bit Office only. PowerPoint is closed via Restart Manager if it'
+Write-Host 'Covers 32-bit and 64-bit Office on 64-bit Windows: the CLSID is written into'
+Write-Host 'both registry views (RegClsid + RegClsid32), and the assembly is AnyCPU.'
+Write-Host 'Not for 32-bit Windows - that needs a separate -arch x86 package.'
+Write-Host 'PowerPoint is closed via Restart Manager if it'
 Write-Host 'locks a file being replaced (upgrade scenario); a fresh install is silent.'
 Write-Host 'The .wixpdb next to the MSI holds installer debug info - keep it if you need'
 Write-Host 'to diagnose a failed install, do not ship it.'

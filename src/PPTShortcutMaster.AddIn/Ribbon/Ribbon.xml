@@ -62,7 +62,17 @@
         </group>
 
         <group id="grpPptsmStatus" label="状态">
+          <button id="btnPptsmLoadStatus"
+                  label="加载状态"
+                  size="normal"
+                  imageMso="ReviewAcceptChange"
+                  onAction="OnLoadStatusClick"
+                  screentip="确认插件是否已成功加载"
+                  supertip="显示插件版本、PowerPoint 版本、快捷键方案与钩子状态。首次加载成功时会自动弹出一次同样的内容。" />
           <labelControl id="lblPptsmStatus" getLabel="GetStatusLabel" />
+          <labelControl id="lblPptsmLastKey" getLabel="GetLastKeyLabel"
+                        screentip="最近一次按键的判定结果"
+                        supertip="按下快捷键后这里会立刻显示它被执行了、还是被放行了以及原因（例如「正在编辑文本」「至少需要选中 2 个对象」「命令未验证」）。快捷键没反应时先看这里，不用翻日志。" />
         </group>
 
       </tab>

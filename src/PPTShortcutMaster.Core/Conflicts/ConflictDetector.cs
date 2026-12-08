@@ -203,6 +203,14 @@ namespace PPTShortcutMaster.Core.Conflicts
         }
 
         /// <summary>
+        /// 是否允许无修饰键的单键绑定，来自 settings.json 的 <c>allowSingleKeyShortcuts</c>。
+        /// 默认 false，此时单键会被判成**不可覆盖**的 Error。
+        /// 调用方（<see cref="ApplicationCore.ValidateBinding"/>）必须把设置传进来，
+        /// 否则界面上开了开关也存不进去。
+        /// </summary>
+        public bool AllowSingleKeyShortcuts { get; set; }
+
+        /// <summary>
         /// 检查一个候选绑定。
         /// </summary>
         /// <param name="candidate">待检查的绑定。</param>
@@ -225,7 +233,7 @@ namespace PPTShortcutMaster.Core.Conflicts
             }
 
             string reason;
-            if (!candidate.Chord.IsBindable(out reason))
+            if (!candidate.Chord.IsBindable(AllowSingleKeyShortcuts, out reason))
             {
                 result.Add(new ConflictInfo
                 {

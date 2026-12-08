@@ -60,7 +60,7 @@ if (Test-Path $scanOut) { Write-Host "Scanner   : $scanOut\PPTShortcutMaster.Com
 Write-Host ''
 Write-Host '=== Next steps ==='
 Write-Host '  1. powershell -ExecutionPolicy Bypass -File tools\register.ps1 -Configuration ' $Configuration
-Write-Host '  2. Start PowerPoint; a tab named "快捷键" should appear.'
+Write-Host '  2. Start PowerPoint; the add-in tab (labelled in Chinese) should appear.'
 Write-Host '  3. Run the scanner to validate native commands on this Office build:'
 Write-Host ('     & "' + (Join-Path $scanOut 'PPTShortcutMaster.CommandScanner.exe') + '" --launch --report tools\scan-report.md')
 Write-Host '  4. Check logs at %AppData%\PPTShortcutMaster\Logs'

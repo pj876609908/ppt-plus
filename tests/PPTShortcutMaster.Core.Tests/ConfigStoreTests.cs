@@ -55,8 +55,79 @@ namespace PPTShortcutMaster.Tests
         }
 
         [Fact]
-        public void Settings_OutOfRangeValues_AreClamped()
+        public void Settings_StartupNotice_RoundTrips()
         {
+            ConfigStore store = new ConfigStore();
+            AppSettings s = new AppSettings();
+            // 默认：提示开启，且尚未展示过
+            Assert.True(s.ShowStartupNotice);
+            Assert.False(s.StartupNoticeShown);
+
+            s.ShowStartupNotice = false;
+            s.StartupNoticeShown = true;
+            store.SaveSettings(s);
+
+            AppSettings back = store.LoadSettings();
+            Assert.False(back.ShowStartupNotice);
+            Assert.True(back.StartupNoticeShown);
+        }
+
+        [Fact]
+        public void Settings_StartupNotice_MissingKeysFromOlderVersion_DefaultToNoticePending()
+        {
+            // 升级场景：老版本写出的 settings.json 里没有这两个键。
+            // 必须回落到"开启且未展示"，否则升级后用户永远看不到那唯一一次加载确认，
+            // 而这个提示正是用来区分"插件没加载"和"加载了但没注意到选项卡"的。
+            File.WriteAllText(AppPaths.SettingsFile,
+                "{\"version\":1,\"activeProfile\":\"default\"}", new UTF8Encoding(false));
+
+            AppSettings s = new ConfigStore().LoadSettings();
+            Assert.True(s.ShowStartupNotice);
+            Assert.False(s.StartupNoticeShown);
+        }
+
+        [Fact]
+        public void Settings_DiagnosticToggles_RoundTrip()
+        {
+            ConfigStore store = new ConfigStore();
+            AppSettings s = new AppSettings();
+            // 两个都默认关闭：逐键日志会刷爆日志，单键绑定有误吞输入的风险
+            Assert.False(s.AllowSingleKeyShortcuts);
+            Assert.False(s.LogAllKeyEvents);
+
+            s.AllowSingleKeyShortcuts = true;
+            s.LogAllKeyEvents = true;
+            store.SaveSettings(s);
+
+            AppSettings back = store.LoadSettings();
+            Assert.True(back.AllowSingleKeyShortcuts);
+            Assert.True(back.LogAllKeyEvents);
+        }
+
+        [Fact]
+        public void Settings_ForegroundGateToggles_RoundTripAndClamp()
+        {
+            ConfigStore store = new ConfigStore();
+            AppSettings s = new AppSettings();
+
+            // 默认值本身就是修复的一部分：
+            //   foregroundGraceMs > 0  —— 否则 Alt+Tab 切换器占住前台时快捷键全灭
+            //   swallowAltKeyUp = false —— 吞掉 Alt 的 key-up 会让 PowerPoint 与 explorer
+            //                              都认为 Alt 仍被按住，是切换器卡住的成因
+            Assert.Equal(1500, s.ForegroundGraceMs);
+            Assert.False(s.SwallowAltKeyUp);
+
+            s.ForegroundGraceMs = 400;
+            s.SwallowAltKeyUp = true;
+            store.SaveSettings(s);
+
+            AppSettings back = store.LoadSettings();
+            Assert.Equal(400, back.ForegroundGraceMs);
+            Assert.True(back.SwallowAltKeyUp);
+        }
+
+        [Fact]
+        public void Settings_OutOfRangeValues_AreClamped()        {
             File.WriteAllText(AppPaths.SettingsFile,
                 "{\"version\":1,\"contextRefreshIntervalMs\":1,\"keepBackups\":9999,\"nudgeStepPoints\":0}",
                 new UTF8Encoding(false));

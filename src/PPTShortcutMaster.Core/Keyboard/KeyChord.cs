@@ -75,10 +75,23 @@ namespace PPTShortcutMaster.Core.Keyboard
         public override string ToString() { return ToDisplayString(); }
 
         /// <summary>
-        /// 是否适合直接绑定。无修饰键时仅允许功能键，否则会和普通文本输入、
-        /// 方向键导航等冲突（规划 §7.3 输入安全要求）。
+        /// 是否适合直接绑定。默认不允许无修饰键的单键（功能键除外），
+        /// 因为会与文本输入、方向键导航冲突（规划 §7.3 输入安全要求）。
         /// </summary>
         public bool IsBindable(out string reason)
+        {
+            return IsBindable(false, out reason);
+        }
+
+        /// <summary>
+        /// 是否适合直接绑定。
+        /// </summary>
+        /// <param name="allowSingleKey">
+        /// 来自 settings.json 的 <c>allowSingleKeyShortcuts</c>。开启后允许把命令绑到
+        /// 无修饰键的字母 / 数字 / 符号键上（例如 C=居中、L=左对齐、R=右对齐）。
+        /// 即使开启，导航与编辑类按键仍一律禁止——见 <see cref="IsReservedSingleKey"/>。
+        /// </param>
+        public bool IsBindable(bool allowSingleKey, out string reason)
         {
             reason = null;
             if (!IsValid)
@@ -88,9 +101,24 @@ namespace PPTShortcutMaster.Core.Keyboard
             }
             if (_modifiers == KeyModifiers.None && !KeyNames.IsFunctionKey(_key))
             {
-                reason = "出于输入安全考虑，无修饰键时仅允许绑定 F1–F24 功能键；" +
-                         "否则会与文本输入或 PowerPoint 自身导航键冲突。";
-                return false;
+                if (!allowSingleKey)
+                {
+                    reason = "出于输入安全考虑，无修饰键时默认仅允许绑定 F1–F24 功能键；" +
+                             "否则会与文本输入或 PowerPoint 自身导航键冲突。\r\n\r\n" +
+                             "确实需要单键（如 C=居中、L=左对齐），请在「诊断」页勾选" +
+                             "「允许绑定无修饰键的单键快捷键」后重试。\r\n\r\n" +
+                             "注意：单键只在命令声明的上下文里生效（例如对齐命令要求已选中多个对象），" +
+                             "编辑文本时按键会原样放行；但上下文快照有约 150ms 延迟，" +
+                             "刚双击进入文本编辑的瞬间敲下的第一个字母仍可能被吞掉。";
+                    return false;
+                }
+                if (IsReservedSingleKey(_key))
+                {
+                    reason = "该键即使开启单键绑定也不允许：方向键 / Tab / Enter / Esc / 空格 / " +
+                             "退格 / Delete / Insert / Home / End / PageUp / PageDown 是 PowerPoint " +
+                             "导航与编辑的必需键，占用后无法正常操作。请改用字母、数字或符号键。";
+                    return false;
+                }
             }
             if ((_modifiers & KeyModifiers.Windows) == KeyModifiers.Windows)
             {
@@ -100,6 +128,36 @@ namespace PPTShortcutMaster.Core.Keyboard
                 return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// 无修饰键时仍然禁止占用的按键：PowerPoint 的导航与编辑必需键。
+        /// 这些键即使不在文本编辑状态也有明确语义（方向键移动选中对象、Tab 切换、
+        /// Enter 进入编辑、Delete 删除对象），占用它们的破坏性远大于收益。
+        /// </summary>
+        private static bool IsReservedSingleKey(int vk)
+        {
+            switch (vk)
+            {
+                case 0x08:  // VK_BACK
+                case 0x09:  // VK_TAB
+                case 0x0D:  // VK_RETURN
+                case 0x1B:  // VK_ESCAPE
+                case 0x20:  // VK_SPACE
+                case 0x21:  // VK_PRIOR  (PageUp)
+                case 0x22:  // VK_NEXT   (PageDown)
+                case 0x23:  // VK_END
+                case 0x24:  // VK_HOME
+                case 0x25:  // VK_LEFT
+                case 0x26:  // VK_UP
+                case 0x27:  // VK_RIGHT
+                case 0x28:  // VK_DOWN
+                case 0x2D:  // VK_INSERT
+                case 0x2E:  // VK_DELETE
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         /// <summary>

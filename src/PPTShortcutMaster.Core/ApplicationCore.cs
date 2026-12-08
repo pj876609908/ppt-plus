@@ -338,7 +338,12 @@ namespace PPTShortcutMaster.Core
         /// </summary>
         public bool ValidateBinding(ShortcutBinding candidate, out List<ConflictInfo> conflicts)
         {
-            conflicts = new ConflictDetector(_active.Shortcuts).Check(candidate, candidate != null ? candidate.Id : null);
+            ConflictDetector detector = new ConflictDetector(_active.Shortcuts);
+            // 必须把单键开关传进去：否则即使用户在设置里开启了 allowSingleKeyShortcuts，
+            // 这里仍会按"单键一律不可绑定"判成不可覆盖的 Error，保存被拦下——
+            // 界面上录入框明明已经收到了单键，点应用却报错，看起来像是界面坏了。
+            detector.AllowSingleKeyShortcuts = _settings != null && _settings.AllowSingleKeyShortcuts;
+            conflicts = detector.Check(candidate, candidate != null ? candidate.Id : null);
             return !ConflictDetector.HasBlockingConflict(conflicts);
         }
 

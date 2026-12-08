@@ -24,50 +24,76 @@ namespace PPTShortcutMaster.Office
             _session = session;
         }
 
+        /// <summary>连续探测失败次数。成功一次即清零，保证下次再出错仍会立刻告警。</summary>
+        private int _probeErrorCount;
+
         /// <summary>本方法只在 PowerPoint UI 线程调用。</summary>
         public HostContextSnapshot Probe()
         {
             if (_session == null || !_session.IsConnected)
                 return HostContextSnapshot.Unavailable;
 
+            HostContextSnapshot result;
             try
             {
-                // 放映优先级最高：放映窗口是独立 HWND，且此时不应执行排版命令
-                if (_session.GetSlideShowWindowCount() > 0)
-                    return Snapshot(ContextState.SlideShow, 0);
-
-                int presentations = _session.GetPresentationCount();
-                if (presentations == 0)
-                    return Snapshot(ContextState.NoPresentation, 0, presentations);
-
-                int selType = _session.GetSelectionType();
-                switch (selType)
-                {
-                    case PptEnums.ppSelectionText:
-                        return Snapshot(ContextState.TextEditing, ShapeCountSafe(), presentations);
-
-                    case PptEnums.ppSelectionShapes:
-                        {
-                            int count = ShapeCountSafe();
-                            ContextState state = count > 1 ? ContextState.MultipleShapes : ContextState.SingleShape;
-                            return Snapshot(state, count, presentations);
-                        }
-
-                    case PptEnums.ppSelectionSlides:
-                        return Snapshot(ContextState.SlideSelected, 0, presentations);
-
-                    case PptEnums.ppSelectionNone:
-                        return Snapshot(ContextState.NoSelection, 0, presentations);
-
-                    default:
-                        // 读不到选择类型（例如窗口正在切换）——返回 Unknown，钩子会放行按键
-                        return Snapshot(ContextState.Unknown, 0, presentations);
-                }
+                result = ProbeCore();
             }
             catch (Exception ex)
             {
-                LogService.Instance.Debug(LogSource, "上下文探测异常：" + ex.Message);
+                // 探测失败会让所有快捷键静默放行（IsContextReliable=false），
+                // 是"快捷键没反应"最常见的根因之一。原来只在 Debug 记一条，而 Debug
+                // 默认关闭，于是 COM 探测整体失效时用户什么线索都拿不到。
+                // 改成第一次必报 Warning，之后每 200 次报一次，避免每 150ms 刷屏。
+                _probeErrorCount++;
+                if (_probeErrorCount == 1 || _probeErrorCount % 200 == 0)
+                {
+                    LogService.Instance.Warning(LogSource, string.Format(CultureInfo.InvariantCulture,
+                        "上下文探测异常（连续 {0} 次）。这期间所有自定义快捷键都会被放行、不执行。原因：{1}",
+                        _probeErrorCount, ex.Message));
+                }
+                else
+                {
+                    LogService.Instance.Debug(LogSource, "上下文探测异常：" + ex.Message);
+                }
                 return HostContextSnapshot.Unavailable;
+            }
+
+            _probeErrorCount = 0;
+            return result;
+        }
+
+        private HostContextSnapshot ProbeCore()
+        {
+            // 放映优先级最高：放映窗口是独立 HWND，且此时不应执行排版命令
+            if (_session.GetSlideShowWindowCount() > 0)
+                return Snapshot(ContextState.SlideShow, 0);
+
+            int presentations = _session.GetPresentationCount();
+            if (presentations == 0)
+                return Snapshot(ContextState.NoPresentation, 0, presentations);
+
+            int selType = _session.GetSelectionType();
+            switch (selType)
+            {
+                case PptEnums.ppSelectionText:
+                    return Snapshot(ContextState.TextEditing, ShapeCountSafe(), presentations);
+
+                case PptEnums.ppSelectionShapes:
+                    {
+                        int count = ShapeCountSafe();
+                        ContextState state = count > 1 ? ContextState.MultipleShapes : ContextState.SingleShape;
+                        return Snapshot(state, count, presentations);
+                    }
+
+                case PptEnums.ppSelectionSlides:
+                    return Snapshot(ContextState.SlideSelected, 0, presentations);
+
+                case PptEnums.ppSelectionNone:
+                    return Snapshot(ContextState.NoSelection, 0, presentations);
+
+                default:
+                    // 读不到选择类型（例如窗口正在切换）——返回 Unknown，钩子会放行按键
+                    return Snapshot(ContextState.Unknown, 0, presentations);
             }
         }
 

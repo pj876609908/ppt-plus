@@ -361,3 +361,5 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# WiX 调试符号：只在诊断失败安装时有用，不进版本库
+*.wixpdb

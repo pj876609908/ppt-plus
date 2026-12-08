@@ -82,6 +82,12 @@ namespace PPTShortcutMaster.Core.Config
             ShowHookHealthWarning = true;
             TreatCtrlAltAsAltGr = false;
             NudgeStepPoints = 1.0f;
+            ShowStartupNotice = true;
+            StartupNoticeShown = false;
+            AllowSingleKeyShortcuts = false;
+            LogAllKeyEvents = false;
+            ForegroundGraceMs = 1500;
+            SwallowAltKeyUp = false;
         }
 
         public int Version { get; set; }
@@ -123,6 +129,74 @@ namespace PPTShortcutMaster.Core.Config
         /// <summary>微调命令（nudge_*）每次移动的磅数。1 磅 ≈ 0.353 毫米。</summary>
         public float NudgeStepPoints { get; set; }
 
+        /// <summary>
+        /// 首次成功加载后在 PowerPoint 里弹出一次确认提示。
+        ///
+        /// 为什么需要：加载项加载失败时 Office 是**完全静默**的——不报错、不弹窗，
+        /// 只是把 LoadBehavior 改掉，用户唯一能观察到的就是"功能区没有那个选项卡"。
+        /// 而"没有选项卡"和"根本没加载"从界面上无法区分。一个主动的成功提示把这个
+        /// 二义性消掉了：看到提示 = 一定加载成功；没看到 = 一定没走到初始化完成。
+        /// </summary>
+        public bool ShowStartupNotice { get; set; }
+
+        /// <summary>
+        /// 确认提示是否已经展示过。只在提示**成功弹出之后**才写盘，
+        /// 这样若弹出本身失败，下次启动仍会重试，不会静默吞掉这唯一一次机会。
+        /// </summary>
+        public bool StartupNoticeShown { get; set; }
+
+        /// <summary>
+        /// 允许绑定**无修饰键的单键**（如把水平居中绑到 C、左对齐绑到 L）。
+        ///
+        /// 默认关闭，因为单键与文本输入天然冲突：在文本框里打 "c" 必须打出字符 c，
+        /// 不能被解释成"居中"。开启后仍有一层保护——命令自己声明的 contexts 会挡住
+        /// TextEditing 状态（<see cref="Shortcuts.ShortcutMatcher.Match"/> 里的 CanRunIn 检查），
+        /// 所以只要命令限定在 MultipleShapes / SingleShape，编辑文本时按键会原样放行。
+        ///
+        /// 残余风险：上下文快照是周期刷新的（默认 150ms），刚双击进入文本编辑的瞬间
+        /// 快照可能还停留在 SingleShape，此时敲下的第一个字母有被吞掉的可能。
+        /// 因此这是显式 opt-in，界面上会给出警告。
+        /// </summary>
+        public bool AllowSingleKeyShortcuts { get; set; }
+
+        /// <summary>
+        /// 把**每一次按键**的判定结果写进日志（含放行的）。
+        ///
+        /// 排障用：快捷键"没反应"时，这是唯一能区分「钩子没收到按键」/
+        /// 「收到了但没匹配上」/「匹配上了但被上下文挡住」的手段。
+        /// 常态开启会快速刷日志，所以默认关闭。
+        /// </summary>
+        public bool LogAllKeyEvents { get; set; }
+
+        /// <summary>
+        /// 前台被**系统临时窗口**（Alt+Tab 切换器、前台交接暂存窗口、任务栏、触摸键盘等）
+        /// 占住时，仍然认为用户在本 PowerPoint 里的宽容上限（毫秒）。0 = 关闭宽容。
+        ///
+        /// 为什么需要：低级键盘钩子的回调发生在系统把按键投递给目标窗口**之前**，
+        /// 于是切窗口的那一瞬间前台往往属于 explorer 而不是 PowerPoint。
+        /// 只按「前台窗口属于本进程」硬判会导致快捷键在 alt-tab 之后一直不生效，
+        /// 且现象与「钩子没收到按键」完全一样（见 IMPLEMENTATION_NOTES §6.3）。
+        ///
+        /// 取值上限的意义：宽容期越长，越可能把本该发给别的应用的快捷键吞掉。
+        /// 1500ms 足够覆盖切换器动画（约 250–500ms），又远小于一次真实的换窗口操作。
+        /// </summary>
+        public int ForegroundGraceMs { get; set; }
+
+        /// <summary>
+        /// 命中的组合键含 Alt 时，是否连 Alt 的 key-up 一起吞掉。**默认 false**。
+        ///
+        /// 关掉的理由：Alt 的 key-down 是正常放行的，只吞 key-up 会让 PowerPoint 和
+        /// 资源管理器都收不到这次 Alt 的释放，于是它们认为 Alt 仍被按住。之后用户
+        /// Alt+Tab 时切换器（explorer 的 MultitaskingViewFrame / ForegroundStaging）
+        /// 会卡在屏幕上占住前台，把「前台是不是 PowerPoint」永久判成否——这正是
+        /// 「第一次按成功、后面全不生效」的成因之一（见 IMPLEMENTATION_NOTES §6.3）。
+        ///
+        /// 打开它只解决一个视觉小问题：不让 PowerPoint 在 Alt 抬起时弹 KeyTip 字母提示。
+        /// 只有在确实被 KeyTip 打扰时才开，且此时插件内部会按时过期这个挂起，
+        /// 不会再污染后续无关的 Alt 按键。
+        /// </summary>
+        public bool SwallowAltKeyUp { get; set; }
+
         public JsonObject ToJson()
         {
             JsonObject o = new JsonObject();
@@ -139,6 +213,12 @@ namespace PPTShortcutMaster.Core.Config
             o.Set("showHookHealthWarning", ShowHookHealthWarning);
             o.Set("treatCtrlAltAsAltGr", TreatCtrlAltAsAltGr);
             o.Set("nudgeStepPoints", (double)NudgeStepPoints);
+            o.Set("showStartupNotice", ShowStartupNotice);
+            o.Set("startupNoticeShown", StartupNoticeShown);
+            o.Set("allowSingleKeyShortcuts", AllowSingleKeyShortcuts);
+            o.Set("logAllKeyEvents", LogAllKeyEvents);
+            o.Set("foregroundGraceMs", ForegroundGraceMs);
+            o.Set("swallowAltKeyUp", SwallowAltKeyUp);
             return o;
         }
 
@@ -159,6 +239,12 @@ namespace PPTShortcutMaster.Core.Config
             s.ShowHookHealthWarning = o.GetBool("showHookHealthWarning", s.ShowHookHealthWarning);
             s.TreatCtrlAltAsAltGr = o.GetBool("treatCtrlAltAsAltGr", s.TreatCtrlAltAsAltGr);
             s.NudgeStepPoints = ClampFloat((float)o.GetDouble("nudgeStepPoints", s.NudgeStepPoints), 0.1f, 100f);
+            s.ShowStartupNotice = o.GetBool("showStartupNotice", s.ShowStartupNotice);
+            s.StartupNoticeShown = o.GetBool("startupNoticeShown", s.StartupNoticeShown);
+            s.AllowSingleKeyShortcuts = o.GetBool("allowSingleKeyShortcuts", s.AllowSingleKeyShortcuts);
+            s.LogAllKeyEvents = o.GetBool("logAllKeyEvents", s.LogAllKeyEvents);
+            s.ForegroundGraceMs = Clamp(o.GetInt("foregroundGraceMs", s.ForegroundGraceMs), 0, 10000);
+            s.SwallowAltKeyUp = o.GetBool("swallowAltKeyUp", s.SwallowAltKeyUp);
             return s;
         }
 

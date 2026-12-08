@@ -407,7 +407,8 @@ namespace PPTShortcutMaster.AddIn.UI
             }
 
             string bindReason;
-            if (!chord.IsBindable(out bindReason))
+            bool allowSingleKey = _core.Settings != null && _core.Settings.AllowSingleKeyShortcuts;
+            if (!chord.IsBindable(allowSingleKey, out bindReason))
             {
                 Error("无法绑定：" + bindReason);
                 return;
@@ -803,6 +804,21 @@ namespace PPTShortcutMaster.AddIn.UI
 
         private void RefreshDiagnostics()
         {
+            // 先把两个排障开关同步成 settings.json 里的真实值，
+            // 否则用户手改过配置文件后界面会显示成相反状态
+            if (_core != null && _core.Settings != null)
+            {
+                _suppressEvents = true;
+                try
+                {
+                    ChkLogAllKeys.IsChecked = _core.Settings.LogAllKeyEvents;
+                    ChkSingleKey.IsChecked = _core.Settings.AllowSingleKeyShortcuts;
+                    ChkSwallowAltUp.IsChecked = _core.Settings.SwallowAltKeyUp;
+                    SelectGraceOption(_core.Settings.ForegroundGraceMs);
+                }
+                finally { _suppressEvents = false; }
+            }
+
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("PPT Shortcut Master 诊断");
             sb.AppendLine("========================");
@@ -851,6 +867,112 @@ namespace PPTShortcutMaster.AddIn.UI
             Info("诊断信息已写入日志。");
         }
 
+        /// <summary>
+        /// 把下拉框选到当前配置值。用户手改过 settings.json、值不在预设档位里时，
+        /// 临时补一个「自定义」项，避免界面显示成一个和实际不符的档位。
+        /// 调用方负责置 _suppressEvents，否则会反过来触发一次保存。
+        /// </summary>
+        private void SelectGraceOption(int ms)
+        {
+            string tag = ms.ToString(CultureInfo.InvariantCulture);
+            int idx = -1;
+            for (int i = 0; i < ComboForegroundGrace.Items.Count; i++)
+            {
+                ComboBoxItem it = ComboForegroundGrace.Items[i] as ComboBoxItem;
+                if (it != null && string.Equals(Convert.ToString(it.Tag, CultureInfo.InvariantCulture),
+                                                tag, StringComparison.Ordinal))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+
+            if (idx < 0)
+            {
+                // 先清掉上一次刷新留下的自定义项，否则每刷新一次就多一项
+                for (int i = ComboForegroundGrace.Items.Count - 1; i >= 0; i--)
+                {
+                    ComboBoxItem it = ComboForegroundGrace.Items[i] as ComboBoxItem;
+                    if (it != null && it.Tag != null &&
+                        Convert.ToString(it.Tag, CultureInfo.InvariantCulture) == "custom")
+                        ComboForegroundGrace.Items.RemoveAt(i);
+                }
+                ComboBoxItem custom = new ComboBoxItem();
+                custom.Content = "自定义（" + tag + " 毫秒）";
+                custom.Tag = "custom";
+                ComboForegroundGrace.Items.Add(custom);
+                idx = ComboForegroundGrace.Items.Count - 1;
+            }
+
+            ComboForegroundGrace.SelectedIndex = idx;
+        }
+
+        private void ForegroundGrace_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressEvents || _core == null || _core.Settings == null) return;
+            ComboBoxItem it = ComboForegroundGrace.SelectedItem as ComboBoxItem;
+            if (it == null || it.Tag == null) return;
+
+            string tag = Convert.ToString(it.Tag, CultureInfo.InvariantCulture);
+            int ms;
+            if (!int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out ms)) return;
+
+            SaveDiagSettings(delegate
+            {
+                _core.Settings.ForegroundGraceMs = ms;
+                return "前台宽限期已设为 " + ms.ToString(CultureInfo.InvariantCulture) + " 毫秒。";
+            });
+        }
+
+        /// <summary>
+        /// 诊断页的开关：写回 settings.json 并立即生效，不需要重启 PowerPoint。
+        /// </summary>
+        private void DiagOption_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_suppressEvents || _core == null || _core.Settings == null) return;
+            SaveDiagSettings(delegate
+            {
+                _core.Settings.LogAllKeyEvents = ChkLogAllKeys.IsChecked == true;
+                _core.Settings.AllowSingleKeyShortcuts = ChkSingleKey.IsChecked == true;
+                _core.Settings.SwallowAltKeyUp = ChkSwallowAltUp.IsChecked == true;
+                return string.Format(CultureInfo.InvariantCulture,
+                    "排障选项已更新：逐键日志={0}，允许单键绑定={1}，吞 Alt 抬起={2}",
+                    _core.Settings.LogAllKeyEvents,
+                    _core.Settings.AllowSingleKeyShortcuts,
+                    _core.Settings.SwallowAltKeyUp);
+            });
+        }
+
+        /// <summary>
+        /// 三个诊断开关的公共落盘路径：保存 → 立刻应用到运行时 → 记日志 → 刷新界面。
+        /// 抽出来是为了避免每加一个开关就多一份「忘记 ApplySettings」的机会——
+        /// 那种漏掉的后果是「界面显示已生效，实际没生效」，非常难查。
+        /// </summary>
+        private void SaveDiagSettings(Func<string> mutate)
+        {
+            try
+            {
+                string message = mutate();
+                _core.Store.SaveSettings(_core.Settings);
+
+                if (_dispatcher != null) _dispatcher.ApplySettings();
+
+                LogService.Instance.Info(LogSource, message);
+
+                // 关掉逐键日志时给一句提示，避免用户忘了它一直开着把日志刷爆
+                if (_core.Settings.LogAllKeyEvents)
+                    Info("已开启逐键日志。现在按一下快捷键，再去「运行日志」页看判定结果。排查完记得关掉。");
+                else
+                    Info(message + " 已保存并立即生效。");
+
+                RefreshDiagnostics();
+            }
+            catch (Exception ex)
+            {
+                Error("保存排障选项失败：" + ex.Message);
+            }
+        }
+
         private void BtnOpenConfig_Click(object sender, RoutedEventArgs e)
         {
             try { AppPaths.EnsureDirectories(); Process.Start(AppPaths.Root); }
@@ -862,7 +984,10 @@ namespace PPTShortcutMaster.AddIn.UI
         private void UpdateStatus()
         {
             if (_core == null) return;
-            string text = _core.GetStatusSummary();
+            // 常驻提醒：本窗口打开期间快捷键是被特意放行的（否则在录入框里按
+            // Ctrl+Alt+L 会当场触发对齐命令，快捷键根本录不进去）。
+            // 用户很容易开着这个窗口切回 PowerPoint 按快捷键，然后以为插件坏了。
+            string text = "⚠ 本窗口打开期间快捷键不生效，关闭后再试　|　" + _core.GetStatusSummary();
             if (_dispatcher != null && !string.IsNullOrEmpty(_dispatcher.LastResultText))
                 text += "　|　" + _dispatcher.LastResultText;
             TxtStatus.Text = text;

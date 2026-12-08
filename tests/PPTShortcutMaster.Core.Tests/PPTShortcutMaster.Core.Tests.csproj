@@ -16,6 +16,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\PPTShortcutMaster.Core\PPTShortcutMaster.Core.csproj" />
     <ProjectReference Include="..\..\src\PPTShortcutMaster.Office\PPTShortcutMaster.Office.csproj" />
+    <!-- AddIn 被引用只是为了 ComVisibilityTests：COM 可见性、接口 GUID、DispId
+         这些只在 PowerPoint 真正加载时才暴露，一旦写错就是"插件静默消失"，
+         必须在测试里锁死。 -->
+    <ProjectReference Include="..\..\src\PPTShortcutMaster.AddIn\PPTShortcutMaster.AddIn.csproj" />
   </ItemGroup>
 
 </Project>

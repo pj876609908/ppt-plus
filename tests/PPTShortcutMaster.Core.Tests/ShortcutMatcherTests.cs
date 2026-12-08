@@ -203,6 +203,31 @@ namespace PPTShortcutMaster.Tests
         }
 
         [Fact]
+        public void Match_SingleKeyBinding_FiresOnlyInDeclaredContext_NeverSwallowsTyping()
+        {
+            // 用户场景：把左对齐绑到单键 L（设置里开启 allowSingleKeyShortcuts 后才允许这样绑）。
+            //
+            // 单键绑定能成立，靠的是命令自己声明的 contexts：align_left 只在
+            // MultipleShapes 下可执行。所以正在文本框里打字时按 L 必须原样放行，
+            // 否则用户就再也打不出字母 L 了——这是单键功能唯一不可让步的安全边界。
+            ShortcutMatcher m = BuildMatcher(Binding("L", "align_left"));
+
+            Assert.Equal(MatchStatus.Hit,
+                m.Match(KeyDown("L"), Ctx(ContextState.MultipleShapes, 3)).Status);
+
+            ShortcutMatch typing = m.Match(KeyDown("L"), Ctx(ContextState.TextEditing, 1));
+            Assert.Equal(MatchStatus.Blocked, typing.Status);
+            Assert.False(typing.ShouldSwallow);
+            Assert.Contains("正在编辑文本", typing.Reason);
+
+            // 选中数量不够 / 没有选择时同样放行，不能吞按键
+            Assert.Equal(MatchStatus.Blocked,
+                m.Match(KeyDown("L"), Ctx(ContextState.SingleShape, 1)).Status);
+            Assert.Equal(MatchStatus.Blocked,
+                m.Match(KeyDown("L"), Ctx(ContextState.NoSelection, 0)).Status);
+        }
+
+        [Fact]
         public void Match_SlideShow_BlocksByDefault_AllowsWhenDeclared()
         {
             ShortcutMatcher m = BuildMatcher(

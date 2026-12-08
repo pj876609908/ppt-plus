@@ -769,6 +769,25 @@ namespace PPTShortcutMaster.AddIn.UI
             }
         }
 
+        /// <summary>
+        /// 静态读取本机加载项 DLL 里的 Ribbon XML，列出控件 ID / 显示名 / onAction。
+        /// 与「扫描当前选项卡」互补：这里能看到隐藏控件和菜单项，但 onAction 不可直接调用。
+        /// </summary>
+        private void BtnRibbonInventory_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                RibbonInventoryWindow dlg = new RibbonInventoryWindow();
+                dlg.Owner = this;
+                dlg.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                LogService.Instance.Error(LogSource, "打开插件 Ribbon 清单失败", ex);
+                Error("打开插件 Ribbon 清单失败：" + ex.Message);
+            }
+        }
+
         private void BtnEditExternal_Click(object sender, RoutedEventArgs e)
         {
             ExternalCommandRow row = SelectedExternalRow();

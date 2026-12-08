@@ -10,6 +10,7 @@ using PPTShortcutMaster.Core.Context;
 using PPTShortcutMaster.Core.External;
 using PPTShortcutMaster.Core.Keyboard;
 using PPTShortcutMaster.Core.Shortcuts;
+using PPTShortcutMaster.Office.External;
 using Xunit;
 
 namespace PPTShortcutMaster.Tests
@@ -162,6 +163,43 @@ namespace PPTShortcutMaster.Tests
             c.AutomationId = string.Empty;
             Assert.False(c.Validate(out reason));
             Assert.Contains("按钮名称", reason);
+        }
+
+        [Fact]
+        public void RibbonInventory_JsonExport_ContainsControlMetadata()
+        {
+            RibbonInventoryResult result = new RibbonInventoryResult();
+            result.GeneratedAtUtc = new DateTime(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc);
+            result.AddIns.Add(new RibbonAddInInfo
+            {
+                ProgId = "Demo.AddIn",
+                FriendlyName = "Demo",
+                BinaryPath = @"C:\Demo\Demo.dll",
+                Status = "已读取"
+            });
+            result.Controls.Add(new RibbonControlInfo
+            {
+                AddInProgId = "Demo.AddIn",
+                AddInName = "Demo",
+                TabId = "TabDemo",
+                TabLabel = "Demo",
+                GroupId = "grpDemo",
+                GroupLabel = "组",
+                ControlId = "btnDemo",
+                ControlType = "button",
+                Label = "演示按钮",
+                OnAction = "OnDemo",
+                Path = "Demo / 组 / 演示按钮"
+            });
+
+            string json = RibbonXmlScanner.ToJson(result);
+            Assert.Contains("\"controlId\": \"btnDemo\"", json);
+            Assert.Contains("\"onAction\": \"OnDemo\"", json);
+            Assert.Contains("\"Demo.AddIn\"", json);
+
+            PPTShortcutMaster.Core.Json.JsonValue parsed;
+            string error;
+            Assert.True(PPTShortcutMaster.Core.Json.JsonParser.TryParse(json, out parsed, out error), error);
         }
 
         [Fact]

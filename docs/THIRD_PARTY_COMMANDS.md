@@ -87,6 +87,27 @@ Dispatch - Ctrl+Alt+F12 → iSlide / 关于 : 成功（uia）
 
 扫描时如果 PowerPoint 窗口太窄，后面的按钮会进溢出菜单；扫描会自动最大化窗口再读取，执行时找不到按钮也会先最大化重试。
 
+### 静态 Ribbon 清单（查看隐藏控件/菜单项）
+
+如果想知道插件 DLL 里到底定义了多少控件、控件 ID 是什么，用「插件 Ribbon 清单」：
+
+1. 外部命令页 →「插件 Ribbon 清单」。
+2. 工具会枚举本机 PowerPoint 加载项，读取 DLL 内嵌的 `customUI` XML。
+3. 列表显示：插件、选项卡、组、控件 ID、类型、显示名、onAction、路径。
+4. 可「导出 JSON」保存。
+
+本机实测：
+
+```text
+插件 6 个 / 控件 228 条 / 错误 0 条
+iSlide Tools       74 条（含菜单项）
+LvyhTools         132 条（含菜单项）
+Acrobat PDFMaker   15 条
+PPT Shortcut Master 7 条
+```
+
+注意：这是**只读预览**。XML 里的 `onAction` 不能直接调用；要执行仍用 UIA 扫描（可见按钮）/ QAT / COM。静态清单的价值是发现“被折叠在菜单里、UIA 当前扫不到”的控件 ID 和路径。
+
 ---
 
 ## 4. 能力边界（必须知道）

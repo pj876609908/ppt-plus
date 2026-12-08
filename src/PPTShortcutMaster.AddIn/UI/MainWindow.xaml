@@ -198,6 +198,8 @@
               <Button Content="添加组合命令" Click="BtnAddUser_Click" />
               <Button Content="扫描当前选项卡" Click="BtnScanUia_Click"
                       ToolTip="先切换到目标插件的功能区选项卡（例如 iSlide / LvyhTools），再点此按钮。会把当前选项卡里可见的按钮扫描成 UIA 命令，之后可以绑定快捷键。" />
+              <Button Content="插件 Ribbon 清单" Click="BtnRibbonInventory_Click"
+                      ToolTip="静态读取本机加载项 DLL 里内嵌的 Ribbon XML，列出控件 ID / 显示名 / onAction。不执行任何插件代码。" />
             </StackPanel>
           </DockPanel>
 

@@ -10,7 +10,7 @@ Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组
 
 ---
 
-## 2.0 升级（当前版本 2.0.1）
+## 2.0 升级（当前版本 2.0.2）
 
 2.0 把插件从「快捷键管理工具」升级为「统一命令管理平台」。原有 1.x 的三项目分层、命令库、快捷键方案与配置**全部保留**，在此基础上新增：
 
@@ -23,6 +23,7 @@ Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组
 | 第三方 QAT 按钮 | `QatCommandProvider` + `QatInputSimulator` + `SyntheticInputGuard`，Alt + KeyTip 模拟输入、防递归、带超时 |
 | 第三方 COM 自动化 | `ComAutomationProvider` + `ComAddInDiscovery` + `ComAutomationInvoker`，优先 `COMAddIn.Object`，异常完全隔离 |
 | 第三方功能区按钮（UIA） | 命令管理器「扫描当前选项卡」→ `UiaCommandProvider` 通过 UI Automation 点击按钮；不需要按钮在 QAT，也不需要插件公开 COM 对象 |
+| 插件 Ribbon 静态清单 | 命令管理器「插件 Ribbon 清单」→ `RibbonXmlScanner` 读取加载项 DLL 内嵌 `customUI` XML，列出控件 ID / 显示名 / onAction（只读预览，不执行） |
 | 用户自定义组合 | 命令管理器里按行填写命令 ID，生成 `Composite` 命令 |
 | 冲突策略 | `ConflictPolicy`（PassThrough / Replace / Contextual）+ `ConflictManager` |
 | 命令管理器 | 功能区「命令管理器」或设置窗口「外部命令（2.0）」页：搜索、类型筛选、收藏、编辑、启用/禁用、验证、测试执行、删除、录入快捷键 |
@@ -39,8 +40,8 @@ Windows 桌面版 PowerPoint 统一命令与快捷键管理平台。把键盘组
 
 | 项 | 状态 |
 | :--- | :--- |
-| 全量编译（Release） | ✅ 2.0.1 通过（0 警告 0 错误）；Debug 需先关闭 PowerPoint，否则 DLL 被 `POWERPNT.EXE` 锁定 |
-| 单元测试 | ✅ 272 个全部通过（net48，2.0.1） |
+| 全量编译（Release） | ✅ 2.0.2 通过（0 警告 0 错误）；Debug 需先关闭 PowerPoint，否则 DLL 被 `POWERPNT.EXE` 锁定 |
+| 单元测试 | ✅ 273 个全部通过（net48，2.0.2） |
 | 命令库 | ✅ 302 条（23 条已实现并 Verified；279 条原生命令待扫描验证） |
 
 1.x 的运行期验证记录（真实 PowerPoint 加载、`gate-selftest` 3/3、MSI 安装、Alt+Tab 前台闸门修复等）
